@@ -23,7 +23,10 @@ values.dev.yaml
 .claude/scheduled_tasks.lock
 
 # ── Data cache (large + regenerable via scripts/precache_races.py) ──────────
-data/
+# Anchored to repo root with a leading slash so this matches ONLY the top-level
+# FastF1 cache directory — NOT the src/data/ source package (processor, fetcher,
+# labeler, …), which the app, API, tests and CI workflows all import.
+/data/
 *.ff1pkl
 
 # ── Legacy pickle models (code-exec-on-load; superseded by native .json) ────
