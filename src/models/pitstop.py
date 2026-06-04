@@ -12,8 +12,11 @@ import os
 import joblib
 import numpy as np
 import pandas as pd
-import shap
 import xgboost as xgb
+# NOTE: `shap` is imported lazily inside get_shap_values(), not at module level.
+# It is a heavy, explainability-only dependency absent from requirements-test.txt,
+# so a top-level import would break the lean CI test job (and the model API) at
+# import time even though neither trains, loads, nor predicts with SHAP.
 
 log = logging.getLogger(__name__)
 from sklearn.metrics import (
@@ -259,6 +262,7 @@ def load():
 # ---------------------------------------------------------------------------
 
 def get_shap_values(model: xgb.XGBClassifier, X: np.ndarray) -> np.ndarray:
+    import shap  # lazy: explainability-only dep, kept out of the import path
     explainer = shap.TreeExplainer(model)
     return explainer.shap_values(X)
 
@@ -299,7 +303,10 @@ if __name__ == "__main__":
     X_tr, X_cal, y_bin_tr, y_bin_cal = train_test_split(
         X_train, y_bin_train, test_size=CONFORMAL_CAL_FRAC, random_state=42
     )
-    _, _, y_multi_tr, _ = train_test_split(
+    # Same random_state ⇒ identical split, so X_cal lines up row-for-row with
+    # y_multi_cal. We need y_multi_cal to calibrate the multiclass conformal
+    # scores (previously discarded, which left conformal_multi.npy ungenerated).
+    _, _, y_multi_tr, y_multi_cal = train_test_split(
         X_train, y_multi_train, test_size=CONFORMAL_CAL_FRAC, random_state=42
     )
 
@@ -312,6 +319,7 @@ if __name__ == "__main__":
 
     log.info("=== Multiclass model ===")
     multi_model = train_multiclass(X_tr, y_multi_tr, feature_cols)
+    calibrate_conformal(multi_model, X_cal, y_multi_cal, mode="multi")
     log.info("Multiclass test results:")
     evaluate_multiclass(multi_model, X_test, y_multi_test)
     save_multiclass(multi_model)
