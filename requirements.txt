@@ -1,0 +1,34 @@
+# FaastF1 — Strategy Terminal runtime dependencies.
+#
+# Versions are PINNED to the validated environment for reproducible, tamper-
+# resistant builds (floating ranges can silently pull a compromised release).
+# Regenerate with `pip freeze` after intentional upgrades, and run `pip-audit`
+# in CI to catch known CVEs. For full supply-chain integrity, compile a hashed
+# lockfile (e.g. `pip-compile --generate-hashes`) and install with
+# `pip install --require-hashes`.
+
+# Web app
+streamlit==1.56.0
+
+# F1 data + storage
+fastf1==3.8.2
+pyarrow==24.0.0
+
+# Numerics + data
+numpy==2.4.3
+pandas==2.3.3
+scikit-learn==1.8.0
+
+# Models
+xgboost==3.2.0
+# torch>=2.6 required: hardens the torch.load default to weights_only=True,
+# closing the pickle code-exec vector on model checkpoints (see pitstop_lstm.load).
+torch==2.11.0
+shap==0.51.0
+
+# Charts
+plotly==6.7.0
+
+# Optional legacy alternate UI (kept for reference, not used by the active app)
+# dash>=2.18,<5
+# dash-bootstrap-components>=1.6,<3

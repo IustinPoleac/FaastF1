@@ -1,0 +1,92 @@
+name: retrain
+
+# Triggers:
+#   - Manual (workflow_dispatch) — run from GitHub UI or `gh workflow run`
+#   - Weekly schedule — picks up any new F1 season data cached locally
+#   - Called by monitor.yml when significant feature drift is detected
+#
+# After training, the new model JSON files are uploaded as workflow artifacts.
+# To promote them to production: download the artifact, replace src/models/*.json,
+# and restart the containers (`docker compose restart api`).
+#
+# NOTE: Full training needs cached FastF1 data. In a fresh CI environment the
+# job will fail at the data-load step — this workflow is designed to run on a
+# self-hosted runner that has the data cache, or after the precache step below.
+
+on:
+  workflow_dispatch:
+    inputs:
+      train_years:
+        description: "Comma-separated training years (e.g. 2021,2022,2023)"
+        required: false
+        default: "2021,2022,2023"
+      test_years:
+        description: "Comma-separated test years (e.g. 2024)"
+        required: false
+        default: "2024"
+  schedule:
+    - cron: "0 4 * * 1"   # Mondays 04:00 UTC (after weekend races)
+  workflow_call: {}         # Allows monitor.yml to call this workflow
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        # torch is large — only install what the training script needs.
+        # BiLSTM training uses torch; remove it here if you only retrain XGBoost.
+        run: pip install -r requirements.txt
+
+      - name: Restore FastF1 data cache
+        uses: actions/cache@v4
+        with:
+          path: data/
+          key: fastf1-data-${{ hashFiles('scripts/precache_season.py') }}
+          restore-keys: fastf1-data-
+
+      - name: Retrain XGBoost models
+        run: python src/models/pitstop.py
+
+      - name: Save reference stats for drift monitoring
+        run: |
+          python - <<'EOF'
+          import sys
+          sys.path.insert(0, ".")
+          from src.data.fetcher import load_multiple_races
+          from src.data.processor import build_feature_matrix, get_feature_columns
+          from src.monitoring.drift import save_reference_stats
+          from src.config import TRAIN_YEARS
+
+          laps = load_multiple_races(years=TRAIN_YEARS)
+          df = build_feature_matrix(laps)
+          save_reference_stats(df[get_feature_columns()], "monitoring/reference_stats.json")
+          print("Reference stats saved.")
+          EOF
+
+      - name: Run smoke tests against new models
+        run: pip install pytest httpx fastapi && pytest tests/test_model_smoke.py -v --tb=short
+
+      - name: Upload model artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: trained-models-${{ github.run_id }}
+          path: |
+            src/models/xgb_binary.json
+            src/models/xgb_multiclass.json
+            src/models/conformal_binary.npy
+            src/models/conformal_multi.npy
+            monitoring/reference_stats.json
+          retention-days: 30

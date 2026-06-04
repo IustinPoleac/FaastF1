@@ -1,0 +1,49 @@
+# FaastF1 — multi-service compose configuration.
+#
+# Services:
+#   app  — Streamlit dashboard (port 8000)
+#   api  — FastAPI model server (port 8001)
+#
+# The app and api services share model artifacts via a named volume so a
+# retrain (docker compose run --rm api python src/models/pitstop.py) updates
+# both services without rebuilding images.
+#
+# SECURITY: Both services are bound to 127.0.0.1 only. They have NO built-in
+# authentication. Never publish these ports to an untrusted network — put an
+# authenticating reverse proxy in front first.
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - model_artifacts:/app/src/models
+    environment:
+      # Tell the Streamlit app where the model API lives inside the compose network.
+      - FAASTF1_API_URL=http://api:8001
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      # Mount model artifacts so `docker compose run --rm api python src/models/pitstop.py`
+      # writes new models and both containers see them after a restart.
+      - model_artifacts:/app/src/models
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  model_artifacts:

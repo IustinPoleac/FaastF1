@@ -1,0 +1,53 @@
+name: tests
+
+# Runs on every push and PR. Uses requirements-test.txt (no torch, no Streamlit)
+# to keep the job fast. Model-dependent tests are auto-skipped when the JSON
+# artifact is absent (which is always true in CI unless you cache it).
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "src/**"
+      - "api/**"
+      - "tests/**"
+      - "requirements-test.txt"
+      - ".github/workflows/test.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "api/**"
+      - "tests/**"
+      - "requirements-test.txt"
+      - ".github/workflows/test.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-test.txt
+
+      - name: Install test dependencies
+        run: pip install -r requirements-test.txt
+
+      - name: Run tests
+        run: pytest tests/test_model_smoke.py -v --tb=short --cov=src --cov=api --cov-report=term-missing
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: .coverage
+          retention-days: 7

@@ -1,0 +1,12 @@
+# Lightweight test dependencies for CI — no torch, no Streamlit.
+# Install alongside requirements.txt for a full local test environment,
+# or alone for the fast CI matrix that skips LSTM-dependent tests.
+pytest==8.4.0
+pytest-cov==6.1.0
+httpx==0.28.1          # FastAPI TestClient transport
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+xgboost==3.2.0
+numpy==2.4.3
+pandas==2.3.3
+scikit-learn==1.8.0

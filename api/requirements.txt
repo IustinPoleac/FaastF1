@@ -1,0 +1,8 @@
+# API service dependencies — intentionally lean (no Streamlit, no torch).
+# Must stay in sync with the matching pinned versions in the root requirements.txt.
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+xgboost==3.2.0
+numpy==2.4.3
+pandas==2.3.3
+scikit-learn==1.8.0

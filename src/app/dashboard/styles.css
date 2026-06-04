@@ -1,0 +1,615 @@
+@import url('https://fonts.googleapis.com/css2?family=Titillium+Web:wght@400;600;700&family=JetBrains+Mono:wght@500;600&display=swap');
+
+/* Colors are injected via :root by theme.py */
+
+/* ── Design-system tokens ── */
+:root {
+  --tx-fast:   150ms ease-in-out;
+  --tx-normal: 200ms ease-out;
+  /* RGB triplet for the accent so alpha variants can be composed with rgba() */
+  --c-accent-rgb: 232, 0, 45;
+  --shadow-card:       0 1px 3px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.4);
+  --shadow-card-hover: 0 0 0 1px rgba(var(--c-accent-rgb),0.25), 0 4px 16px rgba(var(--c-accent-rgb),0.13);
+  --shadow-glow:       0 0 12px rgba(var(--c-accent-rgb),0.18);
+}
+
+html, body, [class*="css"] {
+  font-family: "Titillium Web", -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--c-text);
+}
+.stApp { background: var(--c-bg); }
+.block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 100% !important; }
+header[data-testid="stHeader"] { background: transparent; height: 0; }
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: var(--c-bg); }
+::-webkit-scrollbar-thumb { background: var(--c-line); border-radius: 2px; }
+::-webkit-scrollbar-thumb:hover { background: var(--c-accent); }
+
+/* ── Sidebar shell ── */
+section[data-testid="stSidebar"] {
+  background: var(--c-bg) !important;
+  border-right: 1px solid var(--c-line) !important;
+  width: 300px !important;
+}
+section[data-testid="stSidebar"] > div { padding-top: 0 !important; }
+
+/* ── Sidebar header ── */
+.f1-header {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 20px 0;
+}
+.f1-logo-box {
+  width: 40px; height: 40px; border-radius: 6px; flex-shrink: 0;
+  background: linear-gradient(to bottom right, #FF1E40, #CC0028);
+  display: flex; align-items: center; justify-content: center;
+}
+.f1-logo-box span {
+  font-family: Georgia, serif; font-size: 22px; font-weight: 700; color: #fff;
+}
+.f1-brand { display: flex; flex-direction: column; gap: 3px; }
+.f1-brand-name {
+  font-family: Georgia, serif; font-size: 20px; font-weight: 700;
+  color: #fff; letter-spacing: 1px; line-height: 1;
+}
+.f1-brand-name em { color: #FF1E40; font-style: normal; }
+.f1-brand-sub {
+  font-size: 11px; color: #666; letter-spacing: 2px; text-transform: uppercase;
+}
+.f1-header-divider {
+  margin: 16px 0 0; border: none;
+  border-top: 0.5px solid rgba(var(--c-accent-rgb),0.4) !important;
+}
+.f1-divider {
+  margin: 10px 0 0; border: none;
+  border-top: 1px solid var(--c-line) !important;
+}
+
+/* ── Section labels ── */
+.f1-label {
+  font-size: 11px !important; font-weight: 700 !important;
+  color: var(--c-accent) !important; letter-spacing: 2px !important;
+  text-transform: uppercase !important;
+  margin: 8px 0 4px !important; padding: 0 !important;
+}
+/* Visually hide Streamlit's own widget labels but keep them in the
+   accessibility tree so screen readers still announce widgets. The custom
+   .f1-label headings remain visible above each control. */
+section[data-testid="stSidebar"] label {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* ── Model selector container ── */
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] {
+  border: 1px solid var(--c-line) !important;
+  border-radius: 8px !important;
+  padding: 3px !important;
+  background: var(--c-surface) !important;
+  box-sizing: border-box !important;
+  gap: 2px !important;
+}
+
+/* ── Dropdowns ── */
+section[data-testid="stSidebar"] div[data-baseweb="select"] > div {
+  background: var(--c-surface) !important;
+  border: 1px solid var(--c-line) !important;
+  border-radius: 6px !important;
+  color: #fff !important;
+  box-shadow: inset 3px 0 0 var(--c-accent) !important;
+  transition: border-color 0.15s;
+}
+section[data-testid="stSidebar"] div[data-baseweb="select"] > div:hover {
+  border-color: #555 !important;
+}
+
+
+/* ── Expander (Advanced) ── */
+section[data-testid="stSidebar"] div[data-testid="stExpander"] {
+  margin: 0 !important;
+  background: var(--c-surface) !important;
+  border: 1px solid var(--c-line) !important;
+  border-radius: 8px !important;
+  box-shadow: inset 3px 0 0 #444 !important;
+  overflow: hidden !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+section[data-testid="stSidebar"] div[data-testid="stExpander"] summary {
+  font-size: 13px !important; color: #888 !important;
+  padding: 12px 14px !important; list-style: none !important;
+}
+
+/* ── Status footer — pinned to sidebar bottom ── */
+.f1-status {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 300px;
+  padding: 10px 16px 12px;
+  background: var(--c-bg);
+  border-top: 1px solid var(--c-line);
+  z-index: 100;
+  box-sizing: border-box;
+}
+.f1-status-row {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 3px;
+}
+.f1-status-badge {
+  font-size: 10px; font-weight: 700; color: #888;
+  letter-spacing: 1px; text-transform: uppercase;
+}
+.f1-status-feats { margin-left: auto; font-size: 10px; color: #666; }
+.f1-status-cache { font-size: 10px; color: #555; }
+
+/* ── Other inputs ── */
+input, textarea {
+  background: #1e1e1e !important; color: #fff !important; border-radius: 0 !important;
+}
+div[data-baseweb="slider"] > div > div > div { background: #FF1E40 !important; }
+div[data-baseweb="slider"] div[role="slider"] { background: #fff !important; }
+
+/* ── Model picker — pill segmented control ── */
+div[data-testid="stRadio"],
+div[data-testid="element-container"]:has(div[data-testid="stRadio"]) {
+  width: 100% !important;
+  min-width: 100% !important;
+  box-sizing: border-box !important;
+  display: block !important;
+}
+/* outer pill container */
+div[data-testid="stRadio"] > div {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 4px !important;
+  width: 100% !important;
+  min-width: 100% !important;
+  flex-wrap: nowrap !important;
+  box-sizing: border-box !important;
+  background: var(--c-surface) !important;
+  border: 1px solid var(--c-line) !important;
+  border-radius: 999px !important;
+  padding: 4px !important;
+}
+/* each option pill */
+div[data-testid="stRadio"] > div > label {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  height: 44px !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  cursor: pointer !important;
+  transition: background 0.15s, box-shadow 0.15s !important;
+  box-sizing: border-box !important;
+}
+div[data-testid="stRadio"] > div > label:hover {
+  background: rgba(255,255,255,0.07) !important;
+}
+div[data-testid="stRadio"] > div > label:has(input:checked) {
+  background: var(--c-accent) !important;
+  box-shadow: 0 0 12px rgba(var(--c-accent-rgb),0.4) !important;
+}
+div[data-testid="stRadio"] > div > label:has(input:checked):hover {
+  background: var(--c-accent-hot) !important;
+  box-shadow: 0 0 18px rgba(var(--c-accent-rgb),0.6) !important;
+}
+/* hide the radio input + its visual circle div */
+div[data-testid="stRadio"] input[type="radio"],
+div[data-testid="stRadio"] > div > label > div:first-child {
+  display: none !important;
+}
+/* label inner wrapper */
+div[data-testid="stRadio"] > div > label > div {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 100% !important;
+}
+/* text */
+div[data-testid="stRadio"] > div > label p {
+  font-family: "JetBrains Mono", monospace !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+  color: var(--c-text-3) !important;
+  margin: 0 !important;
+  white-space: nowrap !important;
+  line-height: 1 !important;
+}
+div[data-testid="stRadio"] > div > label:has(input:checked) p {
+  color: #fff !important;
+  font-weight: 700 !important;
+}
+
+div[data-baseweb="checkbox"] label p { color: var(--c-text-2) !important; font-size: 12px !important; }
+
+/* ── Buttons ── */
+.stButton > button {
+  background: var(--c-accent) !important;
+  color: #fff !important;
+  border: none !important; border-radius: 0 !important;
+  padding: 12px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.18em !important;
+  text-transform: uppercase !important;
+  font-size: 11px !important;
+  width: 100%;
+  border-left: 4px solid var(--c-accent-hot) !important;
+  transition: background var(--tx-fast), box-shadow var(--tx-fast);
+}
+.stButton > button:hover {
+  background: var(--c-accent-hot) !important;
+  box-shadow: var(--shadow-glow);
+}
+
+/* ── Tabs ── */
+div[data-baseweb="tab-list"] {
+  background: #141414;
+  border-bottom: 1px solid var(--c-line);
+  gap: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  width: 100% !important;
+}
+button[data-baseweb="tab"] {
+  flex: 1 1 0 !important;
+  justify-content: center !important;
+  background: transparent !important;
+  color: var(--c-text-2) !important;
+  padding: 14px 8px !important;
+  font-size: 11px !important;
+  letter-spacing: 0.10em !important;
+  text-transform: uppercase !important;
+  font-weight: 600 !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  transition: color var(--tx-fast), background var(--tx-fast);
+  white-space: nowrap !important;
+}
+button[data-baseweb="tab"]:not([aria-selected="true"]):hover {
+  color: #bbbbbb !important;
+  background: rgba(255,255,255,0.04) !important;
+}
+button[data-baseweb="tab"][aria-selected="true"] {
+  color: var(--c-text) !important;
+  border-bottom-color: var(--c-accent) !important;
+}
+
+/* ── KPI cards ── */
+@keyframes pit-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0.82; }
+}
+
+.kpi-card {
+  background: linear-gradient(to top, rgba(var(--c-accent-rgb),0.035), var(--c-surface));
+  border: 1px solid var(--c-line);
+  border-left: 3px solid var(--c-accent);
+  padding: 14px 16px;
+  min-height: 128px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  box-sizing: border-box;
+  box-shadow: var(--shadow-card);
+  transition: border-left-color var(--tx-fast), box-shadow var(--tx-fast), background var(--tx-fast);
+}
+.kpi-card:hover {
+  border-left-color: var(--c-accent-hot);
+  box-shadow: var(--shadow-card-hover);
+  background: linear-gradient(to top, rgba(var(--c-accent-rgb),0.06), var(--c-surface-2));
+}
+.kpi-card.accent {
+  border-left-color: var(--c-accent-hot);
+  background: linear-gradient(to top, rgba(var(--c-accent-rgb),0.09), var(--c-surface));
+}
+
+.kpi-delta {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px; font-weight: 700;
+  letter-spacing: 0.04em; padding: 2px 7px;
+  border-radius: 2px; white-space: nowrap;
+}
+.kpi-delta--up {
+  background: rgba(57,181,74,0.14);
+  color: #39B54A;
+  border: 1px solid rgba(57,181,74,0.28);
+}
+.kpi-delta--down {
+  background: rgba(var(--c-accent-rgb),0.10);
+  color: var(--c-accent);
+  border: 1px solid rgba(var(--c-accent-rgb),0.24);
+}
+.kpi-delta--neutral {
+  background: rgba(255,255,255,0.06);
+  color: var(--c-text-2);
+  border: 1px solid rgba(255,255,255,0.10);
+}
+/* Ghost badge: occupies the same space as a real delta badge but is invisible.
+   This ensures every kpi-card has identical DOM height regardless of content. */
+.kpi-delta--ghost {
+  background: transparent !important;
+  color: transparent !important;
+  border-color: transparent !important;
+  pointer-events: none;
+  user-select: none;
+}
+.kpi-delta-row {
+  margin: 5px 0 2px;
+  min-height: 20px;
+  display: flex;
+  justify-content: center;
+}
+
+.stat-row {
+  display: grid;
+  border-top: 1px solid var(--c-line);
+  margin-top: 12px;
+}
+.stat-row-cell {
+  padding: 8px 10px; text-align: center;
+  border-right: 1px solid var(--c-line);
+}
+.stat-row-cell:last-child { border-right: 0; }
+.stat-row-label {
+  font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--c-text-3); margin-bottom: 3px;
+}
+.stat-row-value {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 13px; font-weight: 600; color: var(--c-text);
+}
+.kpi-label {
+  font-size: 11px; letter-spacing: 0.16em; color: var(--c-text-2);
+  text-transform: uppercase;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  text-align: center;
+}
+.kpi-label .unit { color: var(--c-text-3); }
+.kpi-value {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 30px; font-weight: 600; letter-spacing: -0.02em;
+  line-height: 1; color: #fff;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kpi-value .sub { font-size: 14px; color: var(--c-text-2); margin-left: 4px; font-weight: 500; }
+.kpi-value.accent { color: var(--c-accent); }
+.kpi-value.warn   { color: var(--c-medium); }
+.kpi-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 10.5px; color: var(--c-text-2);
+  font-family: "JetBrains Mono", monospace;
+  margin-top: 8px;
+}
+.kpi-foot > span {
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kpi-foot > span:last-child { text-align: right; }
+
+/* ── Section cards ── */
+.section-card {
+  background: var(--c-surface);
+  border: 1px solid var(--c-line);
+  border-left: 3px solid var(--c-accent);
+  padding: 18px 20px; margin: 14px 0;
+  box-shadow: var(--shadow-card);
+  transition: box-shadow var(--tx-fast);
+}
+.section-card:hover { box-shadow: 0 0 8px rgba(var(--c-accent-rgb),0.10); }
+.section-card.warn { border-left-color: var(--c-medium); }
+.section-card.warn:hover { box-shadow: 0 0 8px rgba(255,242,0,0.12); }
+.section-head {
+  display: flex; justify-content: space-between;
+  padding-bottom: 12px; border-bottom: 1px solid var(--c-line);
+  margin-bottom: 14px;
+}
+.section-title {
+  font-size: 14px; font-weight: 600; color: var(--c-text); letter-spacing: 0;
+}
+.section-sub {
+  font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--c-text-3); font-weight: 700; margin-top: 4px;
+}
+
+/* ── Compound badges ── */
+.cbadge {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: "JetBrains Mono", monospace; font-size: 11px;
+  letter-spacing: 0.1em; text-transform: uppercase;
+  margin-right: 10px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(255,255,255,0.03);
+  border-radius: 2px;
+}
+
+/* ── Race status banner ── */
+.race-banner {
+  display: flex; align-items: center; gap: 12px;
+  padding: 10px 18px;
+  background: repeating-linear-gradient(45deg,
+    rgba(var(--c-accent-rgb),0.18) 0 12px, rgba(var(--c-accent-rgb),0.08) 12px 24px);
+  border: 1px solid rgba(var(--c-accent-rgb),0.4);
+  font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
+  margin-bottom: 12px;
+}
+.race-banner .tag-sc {
+  background: var(--c-accent); color: #fff; padding: 2px 8px;
+  font-weight: 700; font-size: 10px; letter-spacing: 0.18em;
+}
+.race-banner.vsc {
+  background: repeating-linear-gradient(45deg,
+    rgba(255,242,0,0.12) 0 12px, rgba(255,242,0,0.05) 12px 24px);
+  border-color: rgba(255,242,0,0.4);
+}
+.race-banner.vsc .tag-sc { background: var(--c-medium); color: #000; }
+.race-banner.cliff {
+  background: repeating-linear-gradient(45deg,
+    rgba(255,165,0,0.14) 0 12px, rgba(255,165,0,0.06) 12px 24px);
+  border-color: rgba(255,165,0,0.45);
+}
+.race-banner.cliff .tag-sc { background: #FFA500; color: #000; }
+
+/* ── Dataframe / table ── */
+[data-testid="stDataFrame"] table { border-collapse: collapse !important; width: 100%; }
+[data-testid="stDataFrame"] th {
+  background: #141414 !important;
+  color: var(--c-text-2) !important;
+  font-size: 10px !important;
+  letter-spacing: 0.12em !important;
+  text-transform: uppercase !important;
+  font-weight: 600 !important;
+  font-family: "JetBrains Mono", monospace !important;
+  border-bottom: 1px solid var(--c-line) !important;
+  padding: 10px 14px !important;
+  white-space: nowrap;
+  position: sticky; top: 0; z-index: 1;
+}
+[data-testid="stDataFrame"] td {
+  font-family: "JetBrains Mono", monospace !important;
+  font-size: 12px !important;
+  padding: 9px 14px !important;
+  border-bottom: 1px solid rgba(42,42,42,0.6) !important;
+  color: #dddddd !important;
+  transition: background var(--tx-fast);
+}
+[data-testid="stDataFrame"] tr:nth-child(even) td {
+  background: rgba(255,255,255,0.015) !important;
+}
+[data-testid="stDataFrame"] tr:hover td {
+  background: rgba(var(--c-accent-rgb),0.03) !important;
+}
+
+/* ── Streamlit alerts ── */
+[data-testid="stAlert"] {
+  border-radius: 0 !important;
+  border-left-width: 3px !important;
+  background: rgba(var(--c-accent-rgb),0.06) !important;
+  border-color: rgba(var(--c-accent-rgb),0.38) !important;
+  color: var(--c-text-2) !important;
+  font-size: 13px !important;
+}
+[data-testid="stAlert"][data-baseweb="notification"] > div > div {
+  color: var(--c-text-2) !important;
+}
+
+/* ── Spinner ── */
+[data-testid="stSpinner"] > div > div { border-top-color: var(--c-accent) !important; }
+
+/* ── Shimmer skeleton ── */
+@keyframes shimmer {
+  0%   { background-position: -400px 0; }
+  100% { background-position:  400px 0; }
+}
+.skeleton {
+  display: inline-block; border-radius: 2px;
+  background: linear-gradient(90deg, var(--c-surface) 25%, var(--c-surface-2) 50%, var(--c-surface) 75%);
+  background-size: 400px 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+
+/* ── SC/VSC lap range strip ── */
+.sc-strip {
+  display: flex; gap: 1px; height: 6px;
+  background: var(--c-surface);
+  margin: 4px 0 10px;
+}
+.sc-strip-cell {
+  flex: 1; min-width: 1px;
+}
+.sc-strip-cell.sc  { background: var(--c-accent); }
+.sc-strip-cell.vsc { background: var(--c-medium); }
+.sc-strip-cell.green { background: rgba(255,255,255,0.05); }
+
+footer, #MainMenu { visibility: hidden; }
+
+
+/* ── Sidebar model segmented-control buttons (static rules) ── */
+section[data-testid="stSidebar"] .stButton > button {
+  background: transparent !important;
+  color: #666 !important;
+  border: none !important;
+  border-left: none !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  letter-spacing: 1px !important;
+  text-transform: uppercase !important;
+  padding: 0 4px !important;
+  height: 38px !important;
+  width: 100% !important;
+}
+section[data-testid="stSidebar"] .stButton > button:hover {
+  background: rgba(255,255,255,0.06) !important;
+  color: #aaaaaa !important;
+  border-radius: 8px !important;
+}
+
+/* ── Accessibility: honour the OS "reduce motion" preference ──────────────
+   Neutralises the infinite shimmer/pit-pulse keyframes and all transitions
+   (including inline ones, via !important) for users who opt out of motion. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ── Responsive: reflow multi-column layouts on narrow viewports ──────────
+   Streamlit's st.columns stay side-by-side at any width, becoming unreadably
+   thin below ~1100px. Stack main-area columns full-width there; KPI rows use
+   their own auto-fit grid and are left alone. Sidebar is untouched. */
+@media (max-width: 1100px) {
+  div[data-testid="stMain"] [data-testid="stHorizontalBlock"],
+  section.main [data-testid="stHorizontalBlock"] {
+    flex-wrap: wrap !important;
+  }
+  div[data-testid="stMain"] [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+  div[data-testid="stMain"] [data-testid="stHorizontalBlock"] > [data-testid="column"],
+  section.main [data-testid="stHorizontalBlock"] > [data-testid="stColumn"],
+  section.main [data-testid="stHorizontalBlock"] > [data-testid="column"] {
+    flex: 1 1 100% !important;
+    min-width: 100% !important;
+  }
+  .block-container { padding-left: 0.8rem !important; padding-right: 0.8rem !important; }
+}
+
+/* Below ~720px also shrink the tab strip so 10 tabs stay legible while scrolling. */
+@media (max-width: 720px) {
+  button[data-baseweb="tab"] {
+    font-size: 11px !important;
+    padding: 6px 8px !important;
+  }
+}

@@ -1,0 +1,83 @@
+name: deploy
+
+# Builds and pushes Docker images to GitHub Container Registry (ghcr.io) on
+# every push to main. Images are tagged with both the commit SHA (immutable,
+# for rollback) and `latest` (for compose pull convenience).
+#
+# Images produced:
+#   ghcr.io/<owner>/faastf1-app:<sha>   — Streamlit dashboard
+#   ghcr.io/<owner>/faastf1-api:<sha>   — FastAPI model server
+#
+# To deploy to a server:
+#   docker compose pull && docker compose up -d
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "src/**"
+      - "api/**"
+      - "Dockerfile"
+      - "api/Dockerfile"
+      - "requirements.txt"
+      - "api/requirements.txt"
+      - "compose.yaml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  packages: write    # Required to push to ghcr.io
+
+env:
+  REGISTRY: ghcr.io
+  APP_IMAGE: ghcr.io/${{ github.repository_owner }}/faastf1-app
+  API_IMAGE: ghcr.io/${{ github.repository_owner }}/faastf1-api
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # --- App image ---
+      - name: Build and push app image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: |
+            ${{ env.APP_IMAGE }}:${{ github.sha }}
+            ${{ env.APP_IMAGE }}:latest
+          cache-from: type=gha,scope=app
+          cache-to: type=gha,mode=max,scope=app
+
+      # --- API image ---
+      - name: Build and push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: api/Dockerfile
+          push: true
+          tags: |
+            ${{ env.API_IMAGE }}:${{ github.sha }}
+            ${{ env.API_IMAGE }}:latest
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Summary
+        run: |
+          echo "### Images pushed" >> $GITHUB_STEP_SUMMARY
+          echo "- \`${{ env.APP_IMAGE }}:${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- \`${{ env.API_IMAGE }}:${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY

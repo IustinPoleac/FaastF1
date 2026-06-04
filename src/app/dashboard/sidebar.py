@@ -1,0 +1,186 @@
+"""Sidebar — session selector, model picker, filters."""
+
+from __future__ import annotations
+
+import datetime
+import streamlit as st
+
+from src.data.processor import get_feature_columns
+from .session import get_race_schedule
+
+LATEST_SEASON = datetime.date.today().year
+
+# Shown on the empty-state splash screen before any race is loaded.
+RECENT_RACES: list[tuple[int, str]] = [
+    (2024, "Abu Dhabi Grand Prix"),
+    (2024, "Las Vegas Grand Prix"),
+    (2024, "São Paulo Grand Prix"),
+    (2024, "United States Grand Prix"),
+    (2024, "Singapore Grand Prix"),
+    (2023, "Monaco Grand Prix"),
+    (2023, "British Grand Prix"),
+    (2022, "Italian Grand Prix"),
+]
+
+# Display label + tooltip per model. Keys are the internal model identifiers
+# matched in charts.build_pit_probability_bars — do NOT rename the keys.
+_MODEL_LABELS = {
+    "XGB · Binary":   "Pit?",
+    "XGB · Compound": "Tyre?",
+    "BiLSTM":         "Seq",
+}
+_MODEL_HELP = {
+    "XGB · Binary":   "Pit? — will this driver pit in the next 3 laps? (gradient-boosted model)",
+    "XGB · Compound": "Tyre? — which compound the driver is likely to fit next (gradient-boosted)",
+    "BiLSTM":         "Seq — sequence model that reads the last 10 laps (BiLSTM neural net)",
+}
+_MODEL_KEYS = list(_MODEL_LABELS.keys())
+
+
+def render_sidebar(xgb_binary, xgb_multi) -> dict:
+    with st.sidebar:
+
+        # ── Header ────────────────────────────────────────────────────────────
+        st.markdown("""
+        <div class="f1-header">
+          <div class="f1-logo-box"><span>F</span></div>
+          <div class="f1-brand">
+            <div class="f1-brand-name">Faast<em>F1</em></div>
+            <div class="f1-brand-sub">Strategy Terminal · 3.0</div>
+          </div>
+        </div>
+        <hr class="f1-header-divider">
+        """, unsafe_allow_html=True)
+
+        # ── Season ────────────────────────────────────────────────────────────
+        st.markdown('<p class="f1-label">Season</p>', unsafe_allow_html=True)
+        season_options = list(range(2018, LATEST_SEASON + 1))
+        season = st.selectbox(
+            "Season", season_options,
+            index=len(season_options) - 1,
+            key="season_select",
+            label_visibility="collapsed",
+        )
+
+        # ── Race ──────────────────────────────────────────────────────────────
+        st.markdown('<p class="f1-label">Race</p>', unsafe_allow_html=True)
+        race_list = get_race_schedule(season)
+        prev_gp   = st.session_state.get("gp_select_value")
+        default_idx = race_list.index(prev_gp) if prev_gp and prev_gp in race_list else 0
+        gp = st.selectbox("Race", race_list, index=default_idx,
+                          key="gp_select", label_visibility="collapsed")
+        st.session_state["gp_select_value"] = gp
+
+        # ── Driver ────────────────────────────────────────────────────────────
+        st.markdown('<p class="f1-label">Driver</p>', unsafe_allow_html=True)
+        drivers_loaded  = st.session_state.get("drivers") or []
+        driver_opts     = ["All"] + drivers_loaded
+        prev_driver     = st.session_state.get("driver_value", "All")
+        default_drv_idx = driver_opts.index(prev_driver) if prev_driver in driver_opts else 0
+        driver = st.selectbox("Driver", driver_opts, index=default_drv_idx,
+                              key="driver_select", label_visibility="collapsed")
+        st.session_state["driver_value"] = driver
+
+        st.markdown('<hr class="f1-divider">', unsafe_allow_html=True)
+
+        # ── Model segmented control ───────────────────────────────────────────
+        if "model_select" not in st.session_state:
+            st.session_state["model_select"] = _MODEL_KEYS[0]
+        model_key = st.session_state["model_select"]
+        active_idx = _MODEL_KEYS.index(model_key) + 1  # 1-based for nth-child
+
+        # Only the active-pill highlight is dynamic; static button styles live in styles.css.
+        # Re-emit only when the active index changes so reruns don't re-inject identical CSS.
+        if st.session_state.get("_sidebar_pill_idx") != active_idx:
+            st.markdown(f"""<style>
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-child({active_idx}) .stButton > button {{
+  background: var(--c-accent) !important;
+  color: #fff !important;
+  border-radius: 8px !important;
+}}
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-child({active_idx}) .stButton > button:hover {{
+  background: var(--c-accent-hot) !important;
+  color: #fff !important;
+}}
+</style>""", unsafe_allow_html=True)
+            st.session_state["_sidebar_pill_idx"] = active_idx
+
+        st.markdown('<p class="f1-label">Model</p>', unsafe_allow_html=True)
+        cols = st.columns(3, gap="small")
+        for col, key in zip(cols, _MODEL_KEYS):
+            with col:
+                if st.button(_MODEL_LABELS[key], key=f"seg_{key}",
+                             use_container_width=True, help=_MODEL_HELP[key]):
+                    st.session_state["model_select"] = key
+                    st.rerun()
+
+        st.markdown('<hr class="f1-divider">', unsafe_allow_html=True)
+
+        # ── Advanced (collapsed) ──────────────────────────────────────────────
+        with st.expander("⚙  Advanced"):
+            st.caption("CONFIDENCE")
+            conf = st.slider(
+                "Confidence", 80, 99, 90,
+                label_visibility="collapsed",
+                key="conf_slider",
+            ) / 100
+
+        # ── Session summary chip ──────────────────────────────────────────────
+        data_obj = st.session_state.get("data")
+        if data_obj is not None:
+            feat_df = getattr(data_obj, "label_df", None)
+            if feat_df is None:
+                feat_df = getattr(data_obj, "feat_df", None)
+            if feat_df is not None and not feat_df.empty and driver != "All":
+                drv_laps = feat_df[feat_df["Driver"] == driver] if "Driver" in feat_df.columns else feat_df
+                cur_lap  = int(drv_laps["LapNumber"].max()) if not drv_laps.empty and "LapNumber" in drv_laps.columns else 0
+                compound = drv_laps["Compound"].dropna().iloc[-1] if not drv_laps.empty and "Compound" in drv_laps.columns else "–"
+                tyre_age = int(drv_laps["TyreAge"].dropna().iloc[-1]) if not drv_laps.empty and "TyreAge" in drv_laps.columns else 0
+                if cur_lap > 0:
+                    # Escape data-derived strings (driver/gp/compound come from the
+                    # FastF1 feed) before HTML interpolation.
+                    import html as _html
+                    driver_e   = _html.escape(str(driver))
+                    gp_e       = _html.escape(str(gp))
+                    season_e   = _html.escape(str(season))
+                    compound_e = _html.escape(str(compound))
+                    st.markdown(
+                        f'<div style="margin:10px 0 4px;padding:8px 14px;'
+                        f'background:var(--c-surface-2);border:1px solid var(--c-line);'
+                        f'border-left:3px solid var(--c-accent);font-family:\'JetBrains Mono\',monospace;">'
+                        f'<div style="font-size:12px;font-weight:700;color:#fff;">'
+                        f'{driver_e} · {gp_e} {season_e}</div>'
+                        f'<div style="font-size:10px;color:var(--c-text-3);margin-top:2px;">'
+                        f'L{cur_lap} · {compound_e} stint age {tyre_age}L</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+
+        # ── Status footer ─────────────────────────────────────────────────────
+        n_feats  = len(get_feature_columns())
+        xgb_dot  = "#3aaa3a" if xgb_binary else "#FF1E40"
+        multi_dot= "#3aaa3a" if xgb_multi  else "#FF1E40"
+        xgb_text = "OK" if xgb_binary else "OFF"
+        multi_text = "OK" if xgb_multi else "OFF"
+        load_src = st.session_state.get("last_load_source") or "—"
+        st.markdown(f"""
+        <div class="f1-status">
+          <div class="f1-status-row">
+            <span style="width:8px;height:8px;border-radius:50%;
+                         background:{xgb_dot};display:inline-block;"
+                  aria-label="XGB binary status: {xgb_text}"></span>
+            <span class="f1-status-badge">XGB&nbsp;{xgb_text}</span>
+            <span style="width:8px;height:8px;border-radius:50%;
+                         background:{multi_dot};display:inline-block;margin-left:6px;"
+                  aria-label="XGB multiclass status: {multi_text}"></span>
+            <span class="f1-status-badge">MULTI&nbsp;{multi_text}</span>
+            <span class="f1-status-feats">{n_feats} feats</span>
+          </div>
+          <div class="f1-status-cache">Load: {load_src} · FastF1 cache</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    return {
+        "season": season, "gp": gp, "driver": driver,
+        "model": model_key, "confidence": conf,
+    }
