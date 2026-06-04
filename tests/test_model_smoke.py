@@ -276,3 +276,79 @@ def test_api_batch_too_large(api_client):
     payload = [{"TyreAge": i, "FuelLoad": 50.0, "LapNumber": 20, "Position": 5} for i in range(101)]
     resp = api_client.post("/predict/batch", json=payload)
     assert resp.status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# API: /predict/raw (the dashboard-decoupling endpoint)
+# ---------------------------------------------------------------------------
+
+def test_api_predict_raw_binary(api_client):
+    rows = [{"TyreAge": 15, "FuelLoad": 60.0, "LapNumber": 30, "Position": 5},
+            {"TyreAge": 5, "FuelLoad": 95.0, "LapNumber": 8, "Position": 2}]
+    resp = api_client.post("/predict/raw", json={"mode": "binary", "alpha": 0.1, "rows": rows})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["mode"] == "binary"
+    assert body["n_rows"] == 2
+    assert body["n_features"] == len(get_feature_columns())
+    assert len(body["probs"]) == 2 and len(body["pred_class"]) == 2
+    assert len(body["confidence"]) == 2 and len(body["pred_set"]) == 2
+    assert isinstance(body["threshold"], float)
+
+
+def test_api_predict_raw_multiclass(api_client):
+    rows = [{"TyreAge": 20, "FuelLoad": 40.0, "LapNumber": 45, "Position": 8}]
+    resp = api_client.post("/predict/raw", json={"mode": "multiclass", "rows": rows})
+    assert resp.status_code == 200
+    assert resp.json()["mode"] == "multi"
+
+
+def test_api_predict_raw_empty(api_client):
+    resp = api_client.post("/predict/raw", json={"mode": "binary", "rows": []})
+    assert resp.status_code == 200
+    assert resp.json()["n_rows"] == 0
+
+
+def test_api_predict_raw_too_large(api_client):
+    rows = [{"TyreAge": 1, "FuelLoad": 50.0, "LapNumber": 20, "Position": 5}] * 2001
+    resp = api_client.post("/predict/raw", json={"mode": "binary", "rows": rows})
+    assert resp.status_code == 400
+
+
+def test_api_predict_raw_bad_mode(api_client):
+    resp = api_client.post("/predict/raw", json={"mode": "quadratic", "rows": []})
+    assert resp.status_code == 422  # pydantic pattern rejects unknown mode
+
+
+# ---------------------------------------------------------------------------
+# Dashboard inference client (no Streamlit import — safe in lean CI)
+# ---------------------------------------------------------------------------
+
+class _FakeBinaryModel:
+    def predict_proba(self, X):
+        return np.tile([0.4, 0.6], (len(X), 1))
+
+
+def test_predict_pitstop_local_when_no_api(monkeypatch):
+    """With FAASTF1_API_URL unset, inference uses the passed-in model."""
+    monkeypatch.delenv("FAASTF1_API_URL", raising=False)
+    from src.app.dashboard.inference import predict_pitstop, api_url
+
+    assert api_url() is None
+    cols = get_feature_columns()
+    X = np.zeros((3, len(cols)))
+    r = predict_pitstop(_FakeBinaryModel(), X, cols, alpha=0.1, mode="binary")
+    assert r["probs"].shape == (3, 2)
+    assert len(r["confidence"]) == 3
+
+
+def test_predict_pitstop_falls_back_when_api_unreachable(monkeypatch):
+    """A configured-but-dead API must fall back to the local model, not raise."""
+    monkeypatch.setenv("FAASTF1_API_URL", "http://127.0.0.1:59999")
+    from src.app.dashboard.inference import predict_pitstop, api_url
+
+    assert api_url() == "http://127.0.0.1:59999"
+    cols = get_feature_columns()
+    X = np.zeros((2, len(cols)))
+    r = predict_pitstop(_FakeBinaryModel(), X, cols, alpha=0.1, mode="binary")
+    assert r["probs"].shape == (2, 2)

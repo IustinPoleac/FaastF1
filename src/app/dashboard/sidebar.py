@@ -114,6 +114,17 @@ section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-
                     st.session_state["model_select"] = key
                     st.rerun()
 
+        # Which backend serves predictions: the decoupled FastAPI model service
+        # (when FAASTF1_API_URL is configured, e.g. under docker compose) or the
+        # in-process model. Config-only check — no network call on rerun; the
+        # predict path itself auto-falls back to local if the API is unreachable.
+        from .inference import api_url as _api_url
+        _serve = _api_url()
+        st.caption(
+            f"⚙ Inference: model API ({_serve}) · auto-fallback to local"
+            if _serve else "⚙ Inference: in-process model"
+        )
+
         st.markdown('<hr class="f1-divider">', unsafe_allow_html=True)
 
         # ── Advanced (collapsed) ──────────────────────────────────────────────

@@ -16,6 +16,7 @@ from .models import (
     align_X_to_model, load_xgb_binary, load_xgb_multi, load_bilstm,
     validate_feature_alignment,
 )
+from .inference import predict_pitstop
 from .session import SessionData
 from .theme import (
     COLORS, COMPOUND_COLOR, TEAM_COLORS,
@@ -261,8 +262,6 @@ def build_pit_probability_bars(
     feat_view: pd.DataFrame,
     model_key: str, alpha: float, actual_pit_laps: list[int] | None = None,
 ) -> tuple[go.Figure, dict]:
-    from src.models.pitstop import predict_with_uncertainty
-
     if model_key == "XGB · Compound":
         X, _, feature_cols = prepare_X_y_multiclass(feat_view)
         model = load_xgb_multi()
@@ -272,7 +271,7 @@ def build_pit_probability_bars(
         if not ok:
             raise ValueError(msg)
         X, feature_cols = align_X_to_model(model, X, feature_cols)
-        r = predict_with_uncertainty(model, X, alpha=1 - alpha, mode="multiclass")
+        r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="multiclass")
         probs = r["probs"][:, 1:].max(axis=1)
         confidence = r["confidence"]
     elif model_key == "XGB · Binary":
@@ -284,7 +283,7 @@ def build_pit_probability_bars(
         if not ok:
             raise ValueError(msg)
         X, feature_cols = align_X_to_model(model, X, feature_cols)
-        r = predict_with_uncertainty(model, X, alpha=1 - alpha)
+        r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="binary")
         probs = r["probs"][:, 1]
         confidence = r["confidence"]
     else:
@@ -406,8 +405,6 @@ def build_pit_window_heatmap(feat_df: pd.DataFrame, alpha: float) -> go.Figure:
     if model is None or feat_df.empty or "Driver" not in feat_df.columns:
         return empty_fig(height=420)
 
-    from src.models.pitstop import predict_with_uncertainty
-
     drivers = sorted(feat_df["Driver"].dropna().unique().tolist())
     all_laps = sorted(feat_df["LapNumber"].dropna().unique().tolist())
     if not drivers or not all_laps:
@@ -422,9 +419,9 @@ def build_pit_window_heatmap(feat_df: pd.DataFrame, alpha: float) -> go.Figure:
             continue
         from src.data.processor import prepare_X_y
         X, _, feature_cols = prepare_X_y(sub)
-        X, _ = align_X_to_model(model, X, feature_cols)
+        X, feature_cols = align_X_to_model(model, X, feature_cols)
         try:
-            r = predict_with_uncertainty(model, X, alpha=1 - alpha)
+            r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="binary")
             probs = r["probs"][:, 1]
             laps = sub["LapNumber"].values[-len(probs):]
             for lap, p in zip(laps, probs):
@@ -680,10 +677,9 @@ def build_compound_stacked_bars(
     if rec_df is None:
         if model is None or feat_view.empty:
             return empty_fig(height=320)
-        from src.models.pitstop import predict_with_uncertainty
         X, _, feature_cols = prepare_X_y_multiclass(feat_view)
         X, feature_cols = align_X_to_model(model, X, feature_cols)
-        r = predict_with_uncertainty(model, X, alpha=1 - alpha, mode="multiclass")
+        r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="multiclass")
         rec_df = feat_view[["LapNumber"]].copy()
         rec_df["P_NoPit"] = r["probs"][:, 0]
         rec_df["P_SOFT"] = r["probs"][:, 1]
@@ -989,7 +985,6 @@ def build_probability_river(
     Dotted vertical lines mark actual pit stops. Low-opacity fills keep overlapping
     drivers readable. Models disagree = wider spread between traces.
     """
-    from src.models.pitstop import predict_with_uncertainty
     from src.data.processor import prepare_X_y
 
     model = load_xgb_binary()
@@ -1007,8 +1002,8 @@ def build_probability_river(
             continue
         try:
             X, _, feature_cols = prepare_X_y(d)
-            X, _ = align_X_to_model(model, X, feature_cols)
-            r = predict_with_uncertainty(model, X, alpha=1 - alpha)
+            X, feature_cols = align_X_to_model(model, X, feature_cols)
+            r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="binary")
             probs = r["probs"][:, 1]
             laps = d["LapNumber"].values[-len(probs):]
         except Exception:

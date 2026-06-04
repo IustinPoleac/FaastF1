@@ -125,7 +125,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         )
         return
 
-    from src.models.pitstop import predict_with_uncertainty
+    from ..inference import predict_pitstop
 
     season = state.get("season")
     gp = state.get("gp")
@@ -133,8 +133,8 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     def _build_rec():
         X_loc, _, feature_cols = prepare_X_y_multiclass(feat_view)
         X_loc, feature_cols = align_X_to_model(model, X_loc, feature_cols)
-        r_loc = predict_with_uncertainty(
-            model, X_loc, alpha=1 - coverage, mode="multiclass"
+        r_loc = predict_pitstop(
+            model, X_loc, feature_cols, alpha=1 - coverage, mode="multiclass"
         )
         rec_df_loc = feat_view[["LapNumber"]].copy()
         rec_df_loc["P_NoPit"] = r_loc["probs"][:, 0]
