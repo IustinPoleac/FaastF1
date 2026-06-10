@@ -22,6 +22,7 @@ on:
       - "requirements.txt"
       - "api/requirements.txt"
       - "compose.yaml"
+      - ".github/workflows/deploy.yml"
   workflow_dispatch: {}
 
 permissions:
