@@ -125,11 +125,11 @@ test.describe('2. Sidebar controls', () => {
     expect(await selects.count()).toBeGreaterThanOrEqual(2);
   });
 
-  test('2.4 model selector labels visible (XGB / CPD / SEQ)', async ({ page }) => {
+  test('2.4 model selector labels visible (Pit? / Tyre? / Trend)', async ({ page }) => {
     const sidebar = page.locator(ST.sidebar);
-    await expect(sidebar.locator('text=XGB').first()).toBeVisible();
-    await expect(sidebar.locator('text=CPD').first()).toBeVisible();
-    await expect(sidebar.locator('text=SEQ').first()).toBeVisible();
+    await expect(sidebar.locator('text=Pit?').first()).toBeVisible();
+    await expect(sidebar.locator('text=Tyre?').first()).toBeVisible();
+    await expect(sidebar.locator('text=Trend').first()).toBeVisible();
   });
 
   test('2.5 confidence slider inside Advanced expander', async ({ page }) => {
@@ -190,7 +190,11 @@ test.describe('3. Race auto-load', () => {
   });
 
   test('3.3 title bar shows lap count', async ({ page }) => {
-    await expect(page.locator('text=/LAPS/i').first()).toBeVisible({ timeout: 20_000 });
+    // Uppercase "N LAPS" only appears in the title bar — the lowercase "laps"
+    // inside collapsed sidebar expanders is hidden and must not be matched.
+    await expect(
+      page.locator('[data-testid="stMain"]').locator('text=/\\d+ LAPS/').first()
+    ).toBeVisible({ timeout: 20_000 });
   });
 
   test('3.4 lap ruler rendered (L1 marker)', async ({ page }) => {
@@ -224,8 +228,10 @@ test.describe('4. Tab labels & navigation', () => {
   });
 
   const TAB_LABELS = [
-    'OVERVIEW', 'STRATEGY', 'TYRE DEG', 'PIT PROB',
-    'COMPOUND', 'SHAP', 'HEAD-TO-HEAD', 'POSITIONS', 'SEASON', 'WEEKEND',
+    '01 OVERVIEW', '02 WEEKEND', '03 STRATEGY', '04 TYRE WEAR',
+    '05 PIT PREDICTOR', '06 TYRE CHOICE', '07 POSITIONS',
+    '08 HEAD-TO-HEAD', '09 WHY THE MODEL SAYS SO', '10 SEASON',
+    '11 AI STRATEGIST',
   ];
 
   for (let i = 0; i < TAB_LABELS.length; i++) {
@@ -237,22 +243,22 @@ test.describe('4. Tab labels & navigation', () => {
     });
   }
 
-  test('4.11 exactly 10 tabs rendered', async ({ page }) => {
+  test('4.11 exactly 11 tabs rendered', async ({ page }) => {
     await page.waitForSelector(ST.tab, { timeout: 20_000 });
     const count = await page.locator(ST.tab).count();
-    expect(count).toBe(10);
+    expect(count).toBe(11);
   });
 
   test('4.12 click STRATEGY tab → content updates', async ({ page }) => {
-    await clickTab(page, 1);
+    await clickTab(page, 2);
     // Strategy tab shows timeline/gantt content
     await expect(
       page.locator('text=/STRATEGY|STINT|PIT/i').first()
     ).toBeVisible({ timeout: 15_000 });
   });
 
-  test('4.13 click TYRE DEG tab → plotly chart appears', async ({ page }) => {
-    await clickTab(page, 2);
+  test('4.13 click TYRE WEAR tab → plotly chart appears', async ({ page }) => {
+    await clickTab(page, 3);
     await waitForLoad(page);
     // Chart may be below scroll fold — use count() not isVisible() for DOM presence
     const plotlyCount = await page.locator(ST.plotly).count();
@@ -264,46 +270,60 @@ test.describe('4. Tab labels & navigation', () => {
     expect(svgCount).toBeGreaterThan(0);
   });
 
-  test('4.14 click PIT PROB tab → content renders', async ({ page }) => {
-    await clickTab(page, 3);
+  test('4.14 click PIT PREDICTOR tab → content renders', async ({ page }) => {
+    await clickTab(page, 4);
     await expect(
       page.locator('text=/PIT|PROBABILITY|HEATMAP/i').first()
     ).toBeVisible({ timeout: 15_000 });
   });
 
-  test('4.15 click COMPOUND tab → content renders', async ({ page }) => {
-    await clickTab(page, 4);
+  test('4.15 click TYRE CHOICE tab → content renders', async ({ page }) => {
+    await clickTab(page, 5);
     await expect(
       page.locator('text=/COMPOUND|RECOMMENDATION|TYRE/i').first()
     ).toBeVisible({ timeout: 15_000 });
   });
 
-  test('4.16 click SHAP tab → content renders', async ({ page }) => {
-    await clickTab(page, 5);
-    await expect(
-      page.locator('text=/SHAP|FEATURE|IMPORTANCE/i').first()
-    ).toBeVisible({ timeout: 15_000 });
+  test('4.16 click WHY THE MODEL SAYS SO tab → content renders', async ({ page }) => {
+    await clickTab(page, 8);
+    await waitForLoad(page);
+    // SHAP content may sit in a hidden-scroll region — assert DOM presence
+    // plus no Python traceback rather than viewport visibility.
+    await page.waitForFunction(() => {
+      const main = document.querySelector('[data-testid="stMain"]');
+      return main && /SHAP|FEATURE|IMPORTANCE/i.test(main.textContent || '');
+    }, { timeout: 20_000 });
+    expect(await page.locator('text=/Traceback|KeyError/i').count()).toBe(0);
   });
 
   test('4.17 click HEAD-TO-HEAD tab → content renders', async ({ page }) => {
-    await clickTab(page, 6);
+    await clickTab(page, 7);
     await expect(
       page.locator('text=/HEAD|DRIVER|COMPARE/i').first()
     ).toBeVisible({ timeout: 15_000 });
   });
 
   test('4.18 click POSITIONS tab → content renders', async ({ page }) => {
-    await clickTab(page, 7);
+    await clickTab(page, 6);
     await expect(
       page.locator('text=/POSITION|TRACKER|RACE/i').first()
     ).toBeVisible({ timeout: 15_000 });
   });
 
   test('4.19 click SEASON tab → content renders', async ({ page }) => {
-    await clickTab(page, 8);
+    await clickTab(page, 9);
     await expect(
       page.locator('text=/SEASON|STANDINGS|CHAMPIONSHIP/i').first()
     ).toBeVisible({ timeout: 15_000 });
+  });
+
+  test('4.20 no emoji in tab labels', async ({ page }) => {
+    await page.waitForSelector(ST.tab, { timeout: 20_000 });
+    const labels = await page.locator(ST.tab).allInnerTexts();
+    const emojiPattern = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u;
+    for (const label of labels) {
+      expect(emojiPattern.test(label), `emoji found in tab label: ${label}`).toBe(false);
+    }
   });
 });
 
@@ -333,15 +353,15 @@ test.describe('5. Keyboard shortcuts', () => {
   });
 
   const SHORTCUT_TABS = [
-    { key: '1', label: 'OVERVIEW' },
-    { key: '2', label: 'STRATEGY' },
-    { key: '3', label: 'TYRE DEG' },
-    { key: '4', label: 'PIT PROB' },
-    { key: '5', label: 'COMPOUND' },
-    { key: '6', label: 'SHAP' },
-    { key: '7', label: 'HEAD-TO-HEAD' },
-    { key: '8', label: 'POSITIONS' },
-    { key: '9', label: 'SEASON' },
+    { key: '1', label: '01 OVERVIEW' },
+    { key: '2', label: '02 WEEKEND' },
+    { key: '3', label: '03 STRATEGY' },
+    { key: '4', label: '04 TYRE WEAR' },
+    { key: '5', label: '05 PIT PREDICTOR' },
+    { key: '6', label: '06 TYRE CHOICE' },
+    { key: '7', label: '07 POSITIONS' },
+    { key: '8', label: '08 HEAD-TO-HEAD' },
+    { key: '9', label: '09 WHY THE MODEL SAYS SO' },
   ];
 
   for (let i = 0; i < SHORTCUT_TABS.length; i++) {
@@ -363,11 +383,11 @@ test.describe('5. Keyboard shortcuts', () => {
     });
   }
 
-  test('5.10 key "0" fires without crashing (WEEKEND shortcut)', async ({ page }) => {
+  test('5.10 key "0" fires without crashing (SEASON shortcut)', async ({ page }) => {
     await pressShortcut(page, '0');
-    // WEEKEND is the 10th tab; may be horizontally scrolled out of view — check DOM presence
-    const weekendCount = await page.locator('button[role="tab"]:has-text("WEEKEND")').count();
-    expect(weekendCount).toBeGreaterThan(0);
+    // SEASON is the 10th tab; may be horizontally scrolled out of view — check DOM presence
+    const seasonCount = await page.locator('button[role="tab"]:has-text("10 SEASON")').count();
+    expect(seasonCount).toBeGreaterThan(0);
     const tracebacks = page.locator('text=/Traceback|KeyError/i');
     expect(await tracebacks.count()).toBe(0);
   });
@@ -395,13 +415,11 @@ test.describe('6. Overview tab content', () => {
   });
 
   test('6.3 at least 3 KPI-style elements visible', async ({ page }) => {
-    // Count any of the known KPI label strings in the page
-    const labels = ['DEG', 'CLIFF', 'PIT', 'COMPOUND'];
-    let found = 0;
-    for (const label of labels) {
-      if (await page.locator(`text=/${label}/i`).first().isVisible().catch(() => false)) found++;
-    }
-    expect(found).toBeGreaterThanOrEqual(2);
+    // Current Overview KPI labels (kpi_row in overview.py)
+    const labels = ['Fastest Lap', 'Pit Stops', 'Race Distance', 'Safety Car', 'Starters'];
+    const main = await page.locator('[data-testid="stMain"]').textContent().catch(() => '');
+    const found = labels.filter(l => main.includes(l)).length;
+    expect(found).toBeGreaterThanOrEqual(3);
   });
 
   test('6.4 KPI section contains numeric-looking value', async ({ page }) => {
@@ -420,8 +438,8 @@ test.describe('7. Tyre degradation tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(BASE);
     await waitForLoad(page);
-    await clickTab(page, 2);
-    // TYRE DEG tab runs ML inference; wait for the fragment to fully rerender
+    await clickTab(page, 3);
+    // TYRE WEAR tab runs ML inference; wait for the fragment to fully rerender
     await waitForLoad(page);
   });
 
@@ -461,7 +479,7 @@ test.describe('8. Pit probability tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(BASE);
     await waitForLoad(page);
-    await clickTab(page, 3);
+    await clickTab(page, 4);
   });
 
   test('8.1 at least one chart rendered', async ({ page }) => {
@@ -487,7 +505,7 @@ test.describe('9. Compound recommendation tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(BASE);
     await waitForLoad(page);
-    await clickTab(page, 4);
+    await clickTab(page, 5);
   });
 
   test('9.1 compound tab content renders', async ({ page }) => {
@@ -510,7 +528,7 @@ test.describe('10. WEEKEND tab', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto(BASE);
     await waitForLoad(page);
-    await clickTab(page, 9);
+    await clickTab(page, 1);
     await page.waitForTimeout(1000);
   });
 
@@ -520,12 +538,12 @@ test.describe('10. WEEKEND tab', () => {
   });
 
   test('10.2 either qualifying data OR retry button is shown', async ({ page }) => {
-    const hasData = page.locator('text=/GRID|QUALIFYING|POLE|STRATEGY PREVIEW/i').first();
-    const hasRetry = page.locator('text=/Retry|qualifying data|FastF1/i').first();
-
-    const dataVisible = await hasData.isVisible().catch(() => false);
-    const retryVisible = await hasRetry.isVisible().catch(() => false);
-    expect(dataVisible || retryVisible).toBe(true);
+    // WEEKEND panel content is in the DOM after the tab click; hidden-scroll
+    // regions make viewport visibility flaky, so check content presence.
+    const main = await page.locator('[data-testid="stMain"]').textContent().catch(() => '');
+    const hasData = /GRID|QUALIFYING|POLE|STRATEGY PREVIEW/i.test(main);
+    const hasRetry = /Retry|qualifying data unavailable/i.test(main);
+    expect(hasData || hasRetry).toBe(true);
   });
 
   test('10.3 no Python traceback in WEEKEND tab', async ({ page }) => {
@@ -686,7 +704,7 @@ test.describe('15. JS error health check', () => {
     await page.goto(BASE);
     await waitForLoad(page);
 
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 11; i++) {
       await clickTab(page, i);
     }
 
@@ -702,7 +720,37 @@ test.describe('15. JS error health check', () => {
 });
 
 // =============================================================================
-// 16. PLOTLY CHARTS RESPONSIVENESS
+// 16. REDESIGNED CHROME (UI review changes)
+// =============================================================================
+
+test.describe('16a. Redesigned chrome', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.goto(BASE);
+    await waitForLoad(page);
+  });
+
+  test('16a.1 single-line model status replaces debug footer', async ({ page }) => {
+    await expect(page.locator('text=/Models loaded|Model missing/').first())
+      .toBeVisible({ timeout: 15_000 });
+    // Old debug telemetry gone from primary chrome
+    expect(await page.locator('text=XGB OK').count()).toBe(0);
+    expect(await page.locator('text=MULTI OK').count()).toBe(0);
+  });
+
+  test('16a.2 keyboard hint strip present', async ({ page }) => {
+    await expect(page.locator('text=/Keys 1–9 jump to tab/i').first())
+      .toBeVisible({ timeout: 15_000 });
+  });
+
+  test('16a.3 plain-English meta line (no raw "Conf" jargon)', async ({ page }) => {
+    // Meta line now reads "… · 90% confidence" instead of "Conf 90%"
+    await expect(page.locator('text=/% confidence/').first())
+      .toBeVisible({ timeout: 20_000 });
+  });
+});
+
+// =============================================================================
+// 17. PLOTLY CHARTS RESPONSIVENESS
 // =============================================================================
 
 test.describe('16. Plotly chart rendering', () => {

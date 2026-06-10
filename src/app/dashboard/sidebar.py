@@ -27,12 +27,12 @@ RECENT_RACES: list[tuple[int, str]] = [
 _MODEL_LABELS = {
     "XGB · Binary":   "Pit?",
     "XGB · Compound": "Tyre?",
-    "BiLSTM":         "Seq",
+    "BiLSTM":         "Trend",
 }
 _MODEL_HELP = {
     "XGB · Binary":   "Pit? — will this driver pit in the next 3 laps? (gradient-boosted model)",
     "XGB · Compound": "Tyre? — which compound the driver is likely to fit next (gradient-boosted)",
-    "BiLSTM":         "Seq — sequence model that reads the last 10 laps (BiLSTM neural net)",
+    "BiLSTM":         "Trend — reads the last 10 laps as a sequence to spot momentum (BiLSTM neural net)",
 }
 _MODEL_KEYS = list(_MODEL_LABELS.keys())
 
@@ -114,27 +114,32 @@ section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-
                     st.session_state["model_select"] = key
                     st.rerun()
 
-        # Which backend serves predictions: the decoupled FastAPI model service
-        # (when FAASTF1_API_URL is configured, e.g. under docker compose) or the
-        # in-process model. Config-only check — no network call on rerun; the
-        # predict path itself auto-falls back to local if the API is unreachable.
-        from .inference import api_url as _api_url
-        _serve = _api_url()
-        st.caption(
-            f"⚙ Inference: model API ({_serve}) · auto-fallback to local"
-            if _serve else "⚙ Inference: in-process model"
-        )
-
         st.markdown('<hr class="f1-divider">', unsafe_allow_html=True)
 
         # ── Advanced (collapsed) ──────────────────────────────────────────────
-        with st.expander("⚙  Advanced"):
+        # Diagnostics live here, out of the primary chrome: per-model status,
+        # feature count, load source, and the inference backend.
+        with st.expander("Advanced"):
             st.caption("CONFIDENCE")
             conf = st.slider(
                 "Confidence", 80, 99, 90,
                 label_visibility="collapsed",
                 key="conf_slider",
             ) / 100
+
+            from .inference import api_url as _api_url
+            _serve = _api_url()
+            n_feats = len(get_feature_columns())
+            load_src = st.session_state.get("last_load_source") or "—"
+            st.caption(
+                f"Pit model: {'OK' if xgb_binary else 'OFF'} · "
+                f"Tyre model: {'OK' if xgb_multi else 'OFF'} · {n_feats} features"
+            )
+            st.caption(
+                f"Inference: model API ({_serve}) · auto-fallback to local"
+                if _serve else "Inference: in-process model"
+            )
+            st.caption(f"Load source: {load_src} · FastF1 cache")
 
         # ── Session summary chip ──────────────────────────────────────────────
         data_obj = st.session_state.get("data")
@@ -167,29 +172,39 @@ section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-
                         unsafe_allow_html=True,
                     )
 
-        # ── Status footer ─────────────────────────────────────────────────────
-        n_feats  = len(get_feature_columns())
-        xgb_dot  = "#3aaa3a" if xgb_binary else "#FF1E40"
-        multi_dot= "#3aaa3a" if xgb_multi  else "#FF1E40"
-        xgb_text = "OK" if xgb_binary else "OFF"
-        multi_text = "OK" if xgb_multi else "OFF"
-        load_src = st.session_state.get("last_load_source") or "—"
+        # ── Status footer — single line; diagnostics live in Advanced ────────
+        models_ok = bool(xgb_binary) and bool(xgb_multi)
+        dot_color = "#3AAA3A" if models_ok else "#FF1E40"
+        status_text = "Models loaded" if models_ok else "Model missing — see Advanced"
         st.markdown(f"""
         <div class="f1-status">
           <div class="f1-status-row">
             <span style="width:8px;height:8px;border-radius:50%;
-                         background:{xgb_dot};display:inline-block;"
-                  aria-label="XGB binary status: {xgb_text}"></span>
-            <span class="f1-status-badge">XGB&nbsp;{xgb_text}</span>
-            <span style="width:8px;height:8px;border-radius:50%;
-                         background:{multi_dot};display:inline-block;margin-left:6px;"
-                  aria-label="XGB multiclass status: {multi_text}"></span>
-            <span class="f1-status-badge">MULTI&nbsp;{multi_text}</span>
-            <span class="f1-status-feats">{n_feats} feats</span>
+                         background:{dot_color};display:inline-block;"
+                  aria-label="Model status: {status_text}"></span>
+            <span class="f1-status-badge">{status_text}</span>
           </div>
-          <div class="f1-status-cache">Load: {load_src} · FastF1 cache</div>
         </div>
         """, unsafe_allow_html=True)
+
+        # ── New to F1? quick-reference ────────────────────────────────────────
+        with st.expander("New to F1? Quick reference"):
+            st.markdown("""
+**The basics of F1 strategy:**
+
+🟥 **SOFT** — fastest, wears out in ~20 laps
+🟨 **MEDIUM** — balanced, lasts ~35 laps
+⬜ **HARD** — slowest, can last 50+ laps
+
+Every driver *must* use at least 2 different compounds in a dry race.
+
+**Pit stop** = ~22 s lost but fresh tyres gained.
+**Undercut** = pit before the car ahead to jump them.
+**Safety Car** = best time to pit (only ~13 s lost).
+
+The **Pit Predictor** tab shows when each driver is likely to stop.
+The **AI Strategist** tab lets you ask questions in plain English.
+""")
 
     return {
         "season": season, "gp": gp, "driver": driver,

@@ -80,6 +80,17 @@ def _build_drivers_call_chart(signal_df: pd.DataFrame) -> go.Figure:
 
 
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
+    from ..help import tab_intro, glossary_expander
+    tab_intro(
+        "Which tyre should the driver switch to?",
+        "If the model says a pit stop is coming, this shows which tyre compound is "
+        "the best choice — SOFT for speed, MEDIUM for balance, HARD for longevity.",
+        "The prediction set shows all options the model considers statistically plausible "
+        "at 90% confidence, not just the single top pick.",
+    )
+    glossary_expander(["Tyre compound", "Prediction set", "Conformal prediction",
+                       "Undercut", "Overcut", "Two-compound rule", "Deg rate"])
+
     driver = state.get("driver")
     if driver != "All" and not feat_view.empty and "KF_DegCliff" in feat_view.columns:
         if int(feat_view["KF_DegCliff"].iloc[-1]) == 1:
@@ -118,7 +129,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             safe_warn("Sankey error", e)
         section_card_close()
         empty_state(
-            icon="🧪",
+            icon="◎",
             heading="Select a driver for compound recommendations",
             hint="Latest-lap signals and compound probabilities are per-car.",
             action="← Use the driver selector in the sidebar",

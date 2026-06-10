@@ -20,6 +20,7 @@ from .head_to_head import render as _render_head_to_head
 from .position_tracker import render as _render_position_tracker
 from .season_standings import render as _render_season_standings
 from .qualifying import render as _render_qualifying
+from .ai_strategist import render as _render_ai_strategist
 
 
 def _maybe_fragment(fn):
@@ -40,6 +41,7 @@ render_head_to_head = _maybe_fragment(_render_head_to_head)
 render_position_tracker = _maybe_fragment(_render_position_tracker)
 render_season_standings = _maybe_fragment(_render_season_standings)
 render_qualifying = _maybe_fragment(_render_qualifying)
+render_ai_strategist = _maybe_fragment(_render_ai_strategist)
 
 
 __all__ = [
@@ -53,4 +55,5 @@ __all__ = [
     "render_position_tracker",
     "render_season_standings",
     "render_qualifying",
+    "render_ai_strategist",
 ]

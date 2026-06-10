@@ -14,7 +14,8 @@ COLORS: dict[str, str] = {
     "line":       "#2A2A2A",
     "text":       "#FFFFFF",
     "text_2":     "#9E9E9E",
-    "text_3":     "#6E6E6E",
+    # 4.5:1+ on #0F0F0F (WCAG AA for normal text); was #6E6E6E (~3.8:1, fail).
+    "text_3":     "#8C8C8C",
     "accent":     "#E8002D",
     "accent_hot": "#FF1801",
     # SOFT compound is intentionally a brighter red than the brand accent so

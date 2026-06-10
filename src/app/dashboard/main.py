@@ -96,13 +96,97 @@ _KEYBOARD_SHORTCUTS_JS = """
 """
 
 
-def _title_bar(state: dict, data: SessionData) -> None:
+def _decision_readout_html(state: dict, data: SessionData, xgb_binary, xgb_multi) -> str:
+    """One-line decision strip for the title bar: the most decision-critical
+    numbers (pit chance now, pit window, recommended compound) visible from
+    every tab — not just inside the Pit Predictor tab.
+
+    Returns "" when it can't be computed (no driver selected, no model, any
+    prediction error) so the title bar renders unchanged in those cases.
+    """
+    driver = str(state.get("driver", ""))
+    if driver in ("", "All") or xgb_binary is None:
+        return ""
+    feat_df = data.label_df if data.label_df is not None else data.feat_df
+    if feat_df is None or feat_df.empty or "Driver" not in feat_df.columns:
+        return ""
+    drv = feat_df[feat_df["Driver"] == driver]
+    if drv.empty or "LapNumber" not in drv.columns:
+        return ""
+    drv = drv.sort_values("LapNumber")
+
+    from src.app.dashboard.components import cached_value
+
+    def _compute() -> str:
+        import numpy as np
+        from src.data.processor import prepare_X_y, prepare_X_y_multiclass
+        from src.app.dashboard.inference import predict_pitstop
+        from src.app.dashboard.theme import COMPOUND_NAMES
+
+        alpha = 1 - float(state.get("confidence", 0.9))
+        X, _, cols = prepare_X_y(drv)
+        r = predict_pitstop(xgb_binary, X, cols, alpha=alpha, mode="binary")
+        probs = np.asarray(r["probs"])[:, 1]
+        p_now = float(probs[-1])
+
+        lap_nums = drv["LapNumber"].astype(int).to_numpy()[: len(probs)]
+        above = lap_nums[probs[: len(lap_nums)] >= 0.5]
+        window = f"L{above.min()}–L{above.max()}" if len(above) else None
+
+        fit_txt = ""
+        if xgb_multi is not None:
+            Xm, _, colsm = prepare_X_y_multiclass(drv)
+            rm = predict_pitstop(xgb_multi, Xm, colsm, alpha=alpha, mode="multiclass")
+            cls = int(np.asarray(rm["pred_class"])[-1])
+            if cls > 0:
+                fit_txt = COMPOUND_NAMES.get(cls, "")
+
+        if p_now >= 0.5:
+            verdict, v_color = "PIT NOW", COLORS["accent"]
+        elif window:
+            verdict, v_color = "WATCH", COLORS["medium"]
+        else:
+            verdict, v_color = "STAY OUT", COLORS["text_2"]
+
+        parts = [f"pit chance {p_now:.0%} (next 3 laps)"]
+        parts.append(f"window {window}" if window else "no clear window")
+        if fit_txt:
+            parts.append(f"fit {fit_txt}")
+        detail = " · ".join(parts)
+        return (
+            f'<div style="font-family:\'JetBrains Mono\',monospace;font-size:11px;'
+            f'letter-spacing:0.04em;margin:4px 0 6px;">'
+            f'<span style="color:{v_color};font-weight:700;">{verdict}</span>'
+            f'<span style="color:{COLORS["text_2"]};"> · {detail}</span>'
+            f'</div>'
+        )
+
+    try:
+        key = (
+            f"decision_strip_{state.get('season')}_{state.get('gp')}"
+            f"_{driver}_{state.get('confidence')}"
+        )
+        return cached_value(key, _compute)
+    except Exception:
+        import logging as _logging
+        _logging.getLogger(__name__).exception("Decision strip failed for %s", driver)
+        return ""
+
+
+def _title_bar(state: dict, data: SessionData,
+               xgb_binary=None, xgb_multi=None) -> None:
     import html as _html
     raw_driver = state.get("driver", "")
     driver = _html.escape(str(raw_driver))
+    driver_label = "All drivers" if raw_driver == "All" else driver
     gp_text = _html.escape(str(state.get("gp", "")).upper())
     season_text = _html.escape(str(state.get("season", "")))
-    model_text = _html.escape(str(state.get("model", "")))
+    # Plain-English model names for the meta line; raw keys stay internal.
+    model_text = _html.escape({
+        "XGB · Binary":   "Pit-prediction model",
+        "XGB · Compound": "Tyre-choice model",
+        "BiLSTM":         "Trend model",
+    }.get(str(state.get("model", "")), str(state.get("model", ""))))
     conf_text = f"{float(state.get('confidence', 0.0)):.0%}"
 
     # Compute current lap for the ruler: latest lap of the selected driver.
@@ -118,6 +202,7 @@ def _title_bar(state: dict, data: SessionData) -> None:
             current_lap = int(drv_df["LapNumber"].max())
 
     ruler = lap_ruler_html(data.total_laps, data.sc_laps, data.vsc_laps, current_lap)
+    decision_html = _decision_readout_html(state, data, xgb_binary, xgb_multi)
 
     sc_legend = ""
     if data.sc_laps or data.vsc_laps:
@@ -142,7 +227,7 @@ def _title_bar(state: dict, data: SessionData) -> None:
           </div>
           <div style="font-family:'JetBrains Mono',monospace;font-size:11px;
                       color:{COLORS['text_2']};letter-spacing:0.04em;margin-top:2px;">
-            RACE · {driver} · Model: {model_text} · Conf {conf_text}
+            RACE · {driver_label} · {model_text} · {conf_text} confidence
           </div>
         </div>
         <div style="text-align:right;">
@@ -153,6 +238,7 @@ def _title_bar(state: dict, data: SessionData) -> None:
           {sc_legend}
         </div>
       </div>
+      {decision_html}
       {ruler}
     </div>
     """, unsafe_allow_html=True)
@@ -160,22 +246,101 @@ def _title_bar(state: dict, data: SessionData) -> None:
 
 def _empty_state() -> None:
     from src.app.dashboard.sidebar import RECENT_RACES
+    chip_style = (
+        f"display:inline-block;padding:5px 12px;margin:0 4px;"
+        f"border:1px solid {COLORS['line']};background:{COLORS['surface']};"
+        f"font-family:'JetBrains Mono',monospace;font-size:10px;"
+        f"letter-spacing:0.12em;color:{COLORS['text_2']};"
+    )
     st.markdown(f"""
-    <div style="padding:48px 40px 18px;text-align:center;color:{COLORS['text_2']};">
-      <div style="font-size:44px;margin-bottom:14px;">🏎</div>
-      <div style="font-size:18px;font-weight:700;color:{COLORS['text']};
-                  letter-spacing:0.06em;margin-bottom:8px;">
-        FAASTF1 · STRATEGY TERMINAL
+    <div style="padding:40px 40px 0;text-align:center;">
+      <div style="width:44px;height:34px;margin:0 auto 14px;background:{COLORS['accent']};
+                  transform:skewX(-12deg);display:flex;align-items:center;
+                  justify-content:center;">
+        <span style="transform:skewX(12deg);font-weight:900;font-size:20px;
+                     color:#fff;font-family:'Titillium Web',sans-serif;">F</span>
       </div>
-      <div style="font-size:12px;letter-spacing:0.08em;margin-bottom:6px;">
-        Pick a recent race below, or use the season &amp; Grand Prix selectors in the sidebar
+      <div style="font-size:20px;font-weight:700;color:{COLORS['text']};
+                  letter-spacing:0.04em;margin-bottom:10px;">
+        FaastF1 · Strategy Terminal
       </div>
-      <div style="font-size:10px;letter-spacing:0.14em;text-transform:uppercase;
-                  color:{COLORS['text_3']};margin-top:18px;">
-        Recent races · click to load
+      <div style="font-size:13px;color:{COLORS['text_2']};max-width:540px;
+                  margin:0 auto 6px;line-height:1.7;">
+        An AI-powered race strategy tool for Formula 1. Load any race below and the
+        app will show you <strong style="color:{COLORS['text']}">when drivers are likely
+        to pit</strong>, which <strong style="color:{COLORS['text']}">tyre to switch to</strong>,
+        and <strong style="color:{COLORS['text']}">why the model thinks what it thinks</strong>.
+      </div>
+      <div style="font-size:12px;color:{COLORS['text_3']};max-width:500px;
+                  margin:0 auto 16px;line-height:1.6;">
+        New to F1? Every chart and number has a plain-English explanation — look for
+        the <strong style="color:{COLORS['text_2']}">Glossary</strong> at the top of each tab.
+      </div>
+      <div style="margin:0 auto 26px;">
+        <span style="{chip_style}" title="Predictions ship with statistically guaranteed coverage — at 90% confidence, the true outcome falls inside the prediction set 9 times out of 10.">CONFORMAL PREDICTION · 90% COVERAGE</span>
+        <span style="{chip_style}" title="Every pit call is explained: SHAP values show which signals pushed the model toward PIT or STAY.">SHAP EXPLAINABILITY</span>
+        <span style="{chip_style}" title="A Kalman filter tracks each tyre's latent degradation state lap by lap, smoothing out traffic and driver noise.">KALMAN TYRE STATE</span>
       </div>
     </div>
     """, unsafe_allow_html=True)
+
+    # How it works — three steps
+    col1, col2, col3 = st.columns(3)
+    step_style = (
+        f"background:{COLORS['surface']};border:1px solid {COLORS['line']};"
+        "border-radius:8px;padding:16px;text-align:center;"
+    )
+    num_style = (
+        f"font-family:'JetBrains Mono',monospace;font-size:18px;font-weight:600;"
+        f"color:{COLORS['accent']};margin-bottom:8px;"
+    )
+    with col1:
+        st.markdown(
+            f'<div style="{step_style}">'
+            f'<div style="{num_style}">01</div>'
+            f'<div style="font-size:12px;font-weight:700;color:{COLORS["text"]};margin-bottom:4px;">Pick a race</div>'
+            f'<div style="font-size:11px;color:{COLORS["text_2"]};line-height:1.5;">'
+            f'Use the sidebar or click any race below. Data loads in a few seconds.</div></div>',
+            unsafe_allow_html=True,
+        )
+    with col2:
+        st.markdown(
+            f'<div style="{step_style}">'
+            f'<div style="{num_style}">02</div>'
+            f'<div style="font-size:12px;font-weight:700;color:{COLORS["text"]};margin-bottom:4px;">Select a driver</div>'
+            f'<div style="font-size:11px;color:{COLORS["text_2"]};line-height:1.5;">'
+            f'The sidebar lets you focus on one driver or view all 20 at once.</div></div>',
+            unsafe_allow_html=True,
+        )
+    with col3:
+        st.markdown(
+            f'<div style="{step_style}">'
+            f'<div style="{num_style}">03</div>'
+            f'<div style="font-size:12px;font-weight:700;color:{COLORS["text"]};margin-bottom:4px;">Explore the tabs</div>'
+            f'<div style="font-size:11px;color:{COLORS["text_2"]};line-height:1.5;">'
+            f'Start with the Pit Predictor tab. Try the AI Strategist to ask questions in plain English.</div></div>',
+            unsafe_allow_html=True,
+        )
+
+    # One-click demo: lands on a pre-cached race with a driver pre-selected so
+    # the decision strip in the title bar lights up immediately.
+    st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
+    _c1, _c2, _c3 = st.columns([1, 2, 1])
+    with _c2:
+        if st.button("▶  Try a demo — 2024 Las Vegas GP · VER", key="demo_btn",
+                     use_container_width=True, type="primary"):
+            st.session_state["season_select"] = 2024
+            st.session_state["gp_select"] = "Las Vegas Grand Prix"
+            st.session_state["gp_select_value"] = "Las Vegas Grand Prix"
+            st.session_state["_demo_driver"] = "VER"
+            st.rerun()
+
+    st.markdown(
+        f'<div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;'
+        f'color:{COLORS["text_3"]};text-align:center;margin:28px 0 10px;">'
+        f'Recent races — click to load</div>',
+        unsafe_allow_html=True,
+    )
 
     # Render recent races as real buttons (one-click load) centred in a 4-wide grid.
     n_cols = 4
@@ -403,6 +568,13 @@ def main() -> None:
             # Clear tab-level widget state so driver selectors reset to new race defaults.
             for key in ("h2h_d1", "h2h_d2", "pos_tracker_drivers", "driver_value"):
                 st.session_state.pop(key, None)
+            # Demo flow: pre-select the showcase driver, then rerun once so the
+            # sidebar (already rendered this run) picks up the new default.
+            demo_drv = st.session_state.pop("_demo_driver", None)
+            if demo_drv and demo_drv in (data.drivers or []):
+                st.session_state["driver_value"] = demo_drv
+                st.session_state.pop("driver_select", None)
+                st.rerun()
         except Exception as e:
             err = str(e)
             if "DataNotLoadedError" in type(e).__name__ or "not been loaded" in err:
@@ -432,7 +604,7 @@ def main() -> None:
     data: SessionData = st.session_state.data
 
     # ── Title strip ──────────────────────────────────────────────────────────
-    _title_bar(state, data)
+    _title_bar(state, data, xgb_binary, xgb_multi)
 
     # ── Race status banner ───────────────────────────────────────────────────
     if data.sc_active:
@@ -466,21 +638,24 @@ def main() -> None:
         '<div style="font-family:JetBrains Mono,monospace;font-size:10px;'
         f'color:{COLORS["text_3"]};letter-spacing:0.14em;'
         'text-transform:uppercase;margin:-2px 0 4px;">'
-        '1 Overview · 2 Weekend · 3 Strategy · 4 Tyre · 5 Pit · 6 Compound · 7 Pos · 8 H2H · 9 Why · 0 Season'
+        'Keys 1–9 jump to tab · 0 = Season'
         '</div>',
         unsafe_allow_html=True,
     )
+    # Numbered mono labels double as the keyboard-shortcut legend; no emoji
+    # in navigation chrome (renders inconsistently per OS, reads as template).
     tab_list = st.tabs([
-        "🏠  OVERVIEW",
-        "🗓️  WEEKEND",
-        "🗺️  STRATEGY",
-        "📉  TYRE DEG",
-        "🎯  PIT PROB",
-        "🧪  COMPOUND",
-        "📍  POSITIONS",
-        "⚡  HEAD-TO-HEAD",
-        "🔍  WHY",
-        "🏆  SEASON",
+        "01 OVERVIEW",
+        "02 WEEKEND",
+        "03 STRATEGY",
+        "04 TYRE WEAR",
+        "05 PIT PREDICTOR",
+        "06 TYRE CHOICE",
+        "07 POSITIONS",
+        "08 HEAD-TO-HEAD",
+        "09 WHY THE MODEL SAYS SO",
+        "10 SEASON",
+        "11 AI STRATEGIST",
     ])
     with tab_list[0]:
         tabs.render_overview(state, data, feat_view)
@@ -502,6 +677,8 @@ def main() -> None:
         tabs.render_shap_explain(state, data, feat_view)
     with tab_list[9]:
         tabs.render_season_standings(state, data, feat_view)
+    with tab_list[10]:
+        tabs.render_ai_strategist(state, data, feat_view)
 
 
 if __name__ == "__main__":

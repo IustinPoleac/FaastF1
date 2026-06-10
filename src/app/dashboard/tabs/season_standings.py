@@ -385,7 +385,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
 
     if races_df.empty:
         empty_state(
-            icon="🏆",
+            icon="◎",
             heading=f"No season data for {season}",
             hint="Run: python scripts/precache_season.py --season " + str(season),
             action="The script fetches results from Ergast (~15s per season)",

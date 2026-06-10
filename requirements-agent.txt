@@ -1,0 +1,8 @@
+# LLM agent dependencies.
+# Install separately: pip install -r requirements-agent.txt
+#
+# Anthropic SDK — Claude API client
+anthropic>=0.30,<1
+# ChromaDB — local vector store for RAG (no server needed)
+# Uses ONNX-based embeddings by default; no torch required.
+chromadb>=0.5,<1

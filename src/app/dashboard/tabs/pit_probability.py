@@ -122,6 +122,17 @@ def _pit_exit_projection(laps: pd.DataFrame, driver: str, sim_lap: int, mode: st
 
 
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
+    from ..help import tab_intro, glossary_expander
+    tab_intro(
+        "When should this driver pit?",
+        "The model scores every lap from 0–100%: how likely is a pit stop in the next 3 laps. "
+        "Above 75%, it recommends pitting now.",
+        "The heatmap below shows all drivers at once — darker red = higher pit urgency. "
+        "Select one driver in the sidebar for a lap-by-lap breakdown.",
+    )
+    glossary_expander(["Pit probability", "Pit stop", "Tyre age", "Safety Car (SC)",
+                       "Virtual Safety Car (VSC)", "Deg cliff", "Confidence"])
+
     model_key = state["model"]
     alpha     = state["confidence"]
     driver    = state["driver"]
@@ -159,7 +170,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         except (KeyError, ValueError) as e:
             safe_warn("Heatmap error", e)
             empty_state(
-                icon="🎯",
+                icon="◎",
                 heading="Select a driver",
                 hint="Lap-by-lap pit probability and decision gauge require a single car's data.",
                 action="← Use the driver selector in the sidebar",

@@ -16,6 +16,16 @@ from ..theme import display_name
 
 
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
+    from ..help import tab_intro, glossary_expander
+    tab_intro(
+        "Why did the model predict this?",
+        "This view opens the model's reasoning — it shows which factors pushed the "
+        "prediction toward 'pit' and which pushed toward 'stay out'.",
+        "Each bar is a SHAP value: a number measuring how much one factor changed "
+        "the final prediction. Longer red bar = stronger push to pit. Longer blue = stronger push to stay.",
+    )
+    glossary_expander(["SHAP value", "Feature importance", "Pit probability", "XGBoost", "Conformal prediction"])
+
     model = load_xgb_binary()
     if model is None:
         st.warning("XGBoost binary model not trained. Run: `python src/models/pitstop.py`")

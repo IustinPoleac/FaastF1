@@ -613,3 +613,18 @@ section[data-testid="stSidebar"] .stButton > button:hover {
     padding: 6px 8px !important;
   }
 }
+
+/* ── Keyboard focus visibility (WCAG 2.4.7) ──────────────────────────────
+   Streamlit's default focus ring is nearly invisible on the near-black
+   palette. One rule covers buttons, tabs, selects, sliders, and links. */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+[role="tab"]:focus-visible,
+[role="combobox"]:focus-visible,
+[role="slider"]:focus-visible,
+[data-baseweb] :focus-visible {
+  outline: 2px solid var(--c-accent) !important;
+  outline-offset: 2px !important;
+  border-radius: 2px;
+}
