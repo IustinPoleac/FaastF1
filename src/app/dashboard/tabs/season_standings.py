@@ -21,7 +21,7 @@ from ..components import (
     _esc, cached_value, empty_state, kpi_row, section_card_close, section_card_open,
 )
 from ..session import SessionData
-from ..theme import COLORS, TEAM_COLORS, apply_theme, hex_to_rgba
+from ..theme import COLORS, apply_theme, driver_colors, hex_to_rgba, team_color
 
 _PLOTLY_CFG = {"displayModeBar": False}
 
@@ -92,7 +92,7 @@ def _standings_table_html(summary: pd.DataFrame, points_grid: pd.DataFrame) -> s
         consist = float(row["ConsistencyScore"])
         delta   = float(row["PointsDelta"])
 
-        color   = TEAM_COLORS.get(drv, COLORS["text_3"])
+        color   = team_color(row["Constructor"])
 
         # Sparkline from per-round points
         spark_vals: list[float] = []
@@ -165,12 +165,13 @@ def _build_points_progression(cum_df: pd.DataFrame, highlight_driver: str = "") 
     if cum_df.empty:
         return apply_theme(fig, height=380)
 
+    palette = driver_colors(cum_df)
     max_round = int(cum_df["Round"].max())
     drivers   = cum_df.groupby("Driver")["CumulativePoints"].max().sort_values(ascending=False).index
 
     for drv in drivers:
         sub   = cum_df[cum_df["Driver"] == drv].sort_values("Round")
-        color = TEAM_COLORS.get(drv, COLORS["text_3"])
+        color = palette.get(drv, COLORS["text_3"])
         is_hl = drv == highlight_driver
 
         fig.add_trace(go.Scatter(
@@ -268,7 +269,7 @@ def _build_consistency_chart(summary: pd.DataFrame) -> go.Figure:
         return apply_theme(fig, height=360)
 
     df = summary.sort_values("ConsistencyScore", ascending=True)
-    colors = [TEAM_COLORS.get(d, COLORS["text_3"]) for d in df["Driver"]]
+    colors = [team_color(c) for c in df["Constructor"]]
 
     fig.add_trace(go.Bar(
         x=df["ConsistencyScore"],
@@ -303,10 +304,11 @@ def _build_rolling_form_chart(cum_df: pd.DataFrame, top_n: int = 6) -> go.Figure
 
     # Pick top N by final cumulative points
     final = cum_df.groupby("Driver")["CumulativePoints"].max().nlargest(top_n).index
+    palette = driver_colors(cum_df)
 
     for drv in final:
         sub   = cum_df[cum_df["Driver"] == drv].sort_values("Round")
-        color = TEAM_COLORS.get(drv, COLORS["text_3"])
+        color = palette.get(drv, COLORS["text_3"])
         fig.add_trace(go.Scatter(
             x=sub["Round"], y=sub["RollingAvg3"],
             mode="lines", name=drv,
@@ -351,14 +353,14 @@ def _build_teammate_chart(tm_df: pd.DataFrame) -> go.Figure:
             x=sub["Round"], y=d1_wins,
             name=f"{d1} ({ctor[:6]})",
             mode="lines",
-            line=dict(color=TEAM_COLORS.get(d1, COLORS["accent"]), width=2),
+            line=dict(color=team_color(ctor), width=2),
             hovertemplate=f"<b>{d1}</b> R%{{x}}: %{{y}} team wins<extra></extra>",
         ))
         fig.add_trace(go.Scatter(
             x=sub["Round"], y=d2_wins,
             name=f"{d2} ({ctor[:6]})",
             mode="lines",
-            line=dict(color=TEAM_COLORS.get(d2, COLORS["inter"]), width=2, dash="dot"),
+            line=dict(color=team_color(ctor), width=2, dash="dot"),
             hovertemplate=f"<b>{d2}</b> R%{{x}}: %{{y}} team wins<extra></extra>",
         ))
 
@@ -397,10 +399,10 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
 
     # ── Compute derived data (cached per season) ──────────────────────────
     def _build_all():
-        cum   = compute_cumulative_standings(races_df)
-        summ  = compute_final_summary(races_df)
+        cum   = compute_cumulative_standings(raw_df)
+        summ  = compute_final_summary(raw_df)
         tm    = compute_teammate_delta(races_df)
-        pg    = build_points_grid(races_df)
+        pg    = build_points_grid(raw_df)
         pdg   = build_position_delta_grid(races_df)
         return cum, summ, tm, pg, pdg
 
@@ -425,8 +427,6 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         int(leader_row["TotalPoints"] - second_row["TotalPoints"])
         if leader_row is not None and second_row is not None else 0
     )
-    max_possible = total_rounds * 26  # 25 + fastest lap
-    title_still_on = leader_pts < max_possible
 
     # Driver-specific context
     drv_row = (
@@ -498,7 +498,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     table_html = _standings_table_html(summary_sorted, points_grid)
     st.markdown(table_html, unsafe_allow_html=True)
     st.caption(
-        "Form = per-round points sparkline · Consist = 1 − (σ finish pos / 19) · "
+        "Points include sprints; wins and podiums count Grands Prix · Form = per-round points sparkline · Consist = 1 − (σ finish pos / 19) · "
         "Δ Exp = actual minus grid-position expected points"
     )
     section_card_close()

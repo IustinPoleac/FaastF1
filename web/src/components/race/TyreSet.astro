@@ -1,0 +1,11 @@
+---
+import { TYRE_NAMES } from '../../lib/format';
+import type { Stint } from '../../lib/types';
+interface Props { plan: Stint[]; laps?: boolean }
+const { plan, laps = true } = Astro.props;
+---
+<span class="set">{plan.map(([t, n]) => <span class="fit"><span class="tyre" data-t={t} title={`${TYRE_NAMES[t]} tyre`}>{t}</span>{laps && n}</span>)}</span>
+<style>
+  .set { display: inline-flex; gap: 0.75rem; }
+  .fit { display: inline-flex; align-items: center; gap: 0.3rem; }
+</style>

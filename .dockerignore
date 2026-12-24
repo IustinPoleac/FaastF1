@@ -32,3 +32,17 @@
 **/values.dev.yaml
 LICENSE
 README.md
+
+# Hundreds of MB of race data and unrelated tooling
+data
+warehouse
+chroma_db
+web
+tests
+test-results
+legacy
+notebooks
+dbt_f1
+**/.venv*
+**/.claude
+**/.cursor

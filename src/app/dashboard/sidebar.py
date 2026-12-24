@@ -55,9 +55,9 @@ def render_sidebar(xgb_binary, xgb_multi) -> dict:
         # ── Season ────────────────────────────────────────────────────────────
         st.markdown('<p class="f1-label">Season</p>', unsafe_allow_html=True)
         season_options = list(range(2018, LATEST_SEASON + 1))
+        st.session_state.setdefault("season_select", LATEST_SEASON)
         season = st.selectbox(
             "Season", season_options,
-            index=len(season_options) - 1,
             key="season_select",
             label_visibility="collapsed",
         )
@@ -66,9 +66,9 @@ def render_sidebar(xgb_binary, xgb_multi) -> dict:
         st.markdown('<p class="f1-label">Race</p>', unsafe_allow_html=True)
         race_list = get_race_schedule(season)
         prev_gp   = st.session_state.get("gp_select_value")
-        default_idx = race_list.index(prev_gp) if prev_gp and prev_gp in race_list else 0
-        gp = st.selectbox("Race", race_list, index=default_idx,
-                          key="gp_select", label_visibility="collapsed")
+        if st.session_state.get("gp_select") not in race_list:
+            st.session_state["gp_select"] = prev_gp if prev_gp in race_list else race_list[0]
+        gp = st.selectbox("Race", race_list, key="gp_select", label_visibility="collapsed")
         st.session_state["gp_select_value"] = gp
 
         # ── Driver ────────────────────────────────────────────────────────────
@@ -76,10 +76,21 @@ def render_sidebar(xgb_binary, xgb_multi) -> dict:
         drivers_loaded  = st.session_state.get("drivers") or []
         driver_opts     = ["All"] + drivers_loaded
         prev_driver     = st.session_state.get("driver_value", "All")
-        default_drv_idx = driver_opts.index(prev_driver) if prev_driver in driver_opts else 0
-        driver = st.selectbox("Driver", driver_opts, index=default_drv_idx,
-                              key="driver_select", label_visibility="collapsed")
+        if st.session_state.get("driver_select") not in driver_opts:
+            st.session_state["driver_select"] = prev_driver if prev_driver in driver_opts else "All"
+        driver = st.selectbox("Driver", driver_opts, key="driver_select", label_visibility="collapsed")
         st.session_state["driver_value"] = driver
+
+        # ── Replay lap ────────────────────────────────────────────────────────
+        loaded = st.session_state.get("data")
+        lap = None
+        if loaded is not None and loaded.total_laps > 1:
+            st.markdown('<p class="f1-label">Race lap</p>', unsafe_allow_html=True)
+            if not 1 <= st.session_state.get("race_lap", 0) <= loaded.total_laps:
+                st.session_state["race_lap"] = loaded.total_laps
+            lap = st.slider("Race lap", 1, loaded.total_laps, key="race_lap",
+                            label_visibility="collapsed",
+                            help="Replay the race: every call uses only what was known on this lap.")
 
         st.markdown('<hr class="f1-divider">', unsafe_allow_html=True)
 
@@ -89,21 +100,19 @@ def render_sidebar(xgb_binary, xgb_multi) -> dict:
         model_key = st.session_state["model_select"]
         active_idx = _MODEL_KEYS.index(model_key) + 1  # 1-based for nth-child
 
-        # Only the active-pill highlight is dynamic; static button styles live in styles.css.
-        # Re-emit only when the active index changes so reruns don't re-inject identical CSS.
-        if st.session_state.get("_sidebar_pill_idx") != active_idx:
-            st.markdown(f"""<style>
-section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-child({active_idx}) .stButton > button {{
+        # Emit on every run: Streamlit removes elements a rerun does not repeat,
+        # which made the highlight disappear after the first click elsewhere.
+        st.markdown(f"""<style>
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-child({active_idx}) .stButton button {{
   background: var(--c-accent) !important;
   color: #fff !important;
   border-radius: 8px !important;
 }}
-section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-child({active_idx}) .stButton > button:hover {{
+section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-child({active_idx}) .stButton button:hover {{
   background: var(--c-accent-hot) !important;
   color: #fff !important;
 }}
 </style>""", unsafe_allow_html=True)
-            st.session_state["_sidebar_pill_idx"] = active_idx
 
         st.markdown('<p class="f1-label">Model</p>', unsafe_allow_html=True)
         cols = st.columns(3, gap="small")
@@ -149,6 +158,7 @@ section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-
                 feat_df = getattr(data_obj, "feat_df", None)
             if feat_df is not None and not feat_df.empty and driver != "All":
                 drv_laps = feat_df[feat_df["Driver"] == driver] if "Driver" in feat_df.columns else feat_df
+                drv_laps = drv_laps[drv_laps["LapNumber"] <= (lap or 999)]
                 cur_lap  = int(drv_laps["LapNumber"].max()) if not drv_laps.empty and "LapNumber" in drv_laps.columns else 0
                 compound = drv_laps["Compound"].dropna().iloc[-1] if not drv_laps.empty and "Compound" in drv_laps.columns else "–"
                 tyre_age = int(drv_laps["TyreAge"].dropna().iloc[-1]) if not drv_laps.empty and "TyreAge" in drv_laps.columns else 0
@@ -198,7 +208,7 @@ section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-
 
 Every driver *must* use at least 2 different compounds in a dry race.
 
-**Pit stop** = ~22 s lost but fresh tyres gained.
+**Pit stop** = about 22 s lost, fresh tyres gained.
 **Undercut** = pit before the car ahead to jump them.
 **Safety Car** = best time to pit (only ~13 s lost).
 
@@ -208,5 +218,5 @@ The **AI Strategist** tab lets you ask questions in plain English.
 
     return {
         "season": season, "gp": gp, "driver": driver,
-        "model": model_key, "confidence": conf,
+        "model": model_key, "confidence": conf, "lap": lap,
     }

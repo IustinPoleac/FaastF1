@@ -1,0 +1,65 @@
+---
+import '../styles/global.css';
+import SiteBar from '../components/SiteBar.astro';
+import { url } from '../lib/format';
+import { SITE } from '../lib/site';
+import morph from '../scripts/morph.js?raw';
+
+interface Props { title: string; description: string; jsonLd?: Record<string, unknown>; race?: string }
+const { title, description, jsonLd, race } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const fullTitle = title.includes(SITE.name) ? title : `${title} | ${SITE.name}`;
+---
+<!doctype html>
+<html lang="en" data-race={race}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href={url('favicon.svg')} />
+    <link rel="sitemap" href={url('sitemap-index.xml')} />
+    <meta name="theme-color" content="#e6ecf0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0b0e" media="(prefers-color-scheme: dark)" />
+    <script is:inline>
+      // Before anything is drawn, so the page never flashes in the wrong theme.
+      try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+    </script>
+    <style is:inline>
+      /* In the page itself: a stylesheet can arrive too late for the browser to start the transition. */
+      @media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
+    </style>
+    <script is:inline set:html={morph} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE.name} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(url('share.png'), Astro.site)} />
+    <meta name="twitter:card" content="summary_large_image" />
+    {jsonLd && <script type="application/ld+json" is:inline set:html={JSON.stringify(jsonLd).replace(/</g, '\\u003c')} />}
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <SiteBar />
+    <main id="main"><slot /></main>
+    <footer>
+      <div class="wrap foot">
+        <p>Built by {SITE.author}. Lap data comes from <a href="https://docs.fastf1.dev/">FastF1</a> and <a href="https://openf1.org/">OpenF1</a>, results from <a href="https://github.com/jolpica/jolpica-f1">Jolpica</a>. This site sets no cookies and tracks nobody. </p>
+        <p class="foot-links"><a href={url('how-it-works/')}>How it works</a> <a href={url('glossary/')}>Glossary</a> {SITE.repo && <a href={SITE.repo}>Code</a>}</p>
+        <p>This website is unofficial and is not associated in any way with the Formula 1 companies. F1, FORMULA ONE, FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX and related marks are trade marks of Formula One Licensing B.V.</p>
+      </div>
+    </footer>
+  </body>
+</html>
+
+<style>
+  .skip { position: absolute; left: -999px; }
+  .skip:focus { left: 1rem; top: 1rem; z-index: 10; padding: 0.75rem 1rem; background: var(--ink); color: var(--on-ink); }
+  footer { border-top: 1px solid var(--rule); }
+  .foot { padding-block: var(--s4); display: grid; gap: var(--s2) var(--s5); color: var(--muted); font-size: 0.9375rem; }
+  .foot p { max-width: 62ch; }
+  .foot-links { display: flex; gap: var(--s3); font-weight: 600; order: 3; }
+  @media (min-width: 56rem) { .foot { grid-template-columns: 1fr 1fr; } }
+</style>

@@ -2,7 +2,7 @@
 
 Provides:
   - Weekend format detection (conventional vs sprint_qualifying)
-  - Q2 mandatory start compound per driver (top-10 rule)
+  - Q2 start-tyre rule for the top ten (applied up to 2021 only)
   - Grid positions + Q1/Q2/Q3 times + Q3 pace delta (deg proxy)
   - Pre-race strategy preview (expected pit windows from quali data alone)
   - Sprint calibration: real-weekend KF deg rates vs config baseline
@@ -20,11 +20,12 @@ import os
 import numpy as np
 import pandas as pd
 
-from src.app.dashboard.models import COMPOUND_MAX_STINT_LAPS
+from src.config import COMPOUND_MAX_STINT_LAPS
+from src.data.cache import RACE_DIR, safe_event_name
 
 log = logging.getLogger(__name__)
 
-PARQUET_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data", "parquet")
+PARQUET_DIR = RACE_DIR
 
 # Expected base deg rate (s/lap) per compound at circuit_multiplier = 1.0.
 # Used to convert sprint KF rates into a calibration factor.
@@ -44,7 +45,6 @@ _COMPOUND_BASE_RATE: dict[str, float] = {
 def get_weekend_format(year: int, event_name: str) -> str:
     """Return the FastF1 EventFormat string for this race weekend.
 
-    Returns 'sprint_qualifying' for sprint weekends, 'conventional' otherwise.
     Caches the schedule lookup so repeated calls within a session are free.
     """
     try:
@@ -60,7 +60,9 @@ def get_weekend_format(year: int, event_name: str) -> str:
 
 
 def is_sprint_weekend(year: int, event_name: str) -> bool:
-    return get_weekend_format(year, event_name) == "sprint_qualifying"
+    # FastF1 renamed the format twice: sprint (2021-22), sprint_shootout (2023),
+    # sprint_qualifying (2024 on).
+    return get_weekend_format(year, event_name).startswith("sprint")
 
 
 # ---------------------------------------------------------------------------
@@ -133,14 +135,14 @@ def extract_quali_df(year: int, event_name: str) -> pd.DataFrame:
         results["Q1Seconds"] = results["Q1Time"].dt.total_seconds()
         results["Q2Seconds"] = results["Q2Time"].dt.total_seconds()
         results["Q3Seconds"] = results["Q3Time"].dt.total_seconds()
-        results["GridPos"] = results["GridPos"].fillna(20).astype(int)
+        results["GridPos"] = results["GridPos"].fillna(len(results)).astype(int)
         results = results.drop(columns=["Q1Time", "Q2Time", "Q3Time"])
     except (AttributeError, KeyError) as exc:
         log.warning("Qualifying results unavailable: %s", exc)
         return pd.DataFrame()
 
     # ── Q2 compound: which compound did each driver use for their best Q2 lap ──
-    # Top-10 finishers must start the race on this compound.
+    # Up to 2021 the top ten had to start the race on this compound.
     q2_laps = laps[laps["QSegment"] == "Q2"].copy()
     q2_laps = q2_laps[q2_laps["IsAccurate"]].dropna(subset=["LapTimeSeconds"])
 
@@ -152,7 +154,8 @@ def extract_quali_df(year: int, event_name: str) -> pd.DataFrame:
         q2_compound[str(drv)] = str(best_row.get("Compound", "UNKNOWN"))
 
     results["Q2Compound"] = results["Driver"].map(q2_compound).fillna("UNKNOWN")
-    results["IsMandatoryStart"] = results["GridPos"] <= 10
+    # The rule tying the top ten to their Q2 tyre was dropped after 2021.
+    results["IsMandatoryStart"] = (results["GridPos"] <= 10) & (int(year) <= 2021)
 
     # ── Q3 pace delta: last flying lap − first flying lap (deg proxy) ────────
     # Filter out installation laps: keep only laps within 15% of the segment best.
@@ -208,7 +211,7 @@ def extract_sprint_laps(year: int, event_name: str) -> pd.DataFrame:
     Returns the enriched sprint laps DataFrame with KF columns, or empty
     DataFrame if the weekend has no sprint.
     """
-    from src.data.fetcher import init_cache, get_laps, enrich_laps, load_session as _load
+    from src.data.fetcher import init_cache, build_race_laps, load_session as _load
     from src.models.degradation_kalman import fit_kalman_per_stint
     from src.utils.helpers import ensure_lap_time_seconds
 
@@ -223,11 +226,7 @@ def extract_sprint_laps(year: int, event_name: str) -> pd.DataFrame:
         return pd.DataFrame()
 
     try:
-        laps = get_laps(session)
-        laps["Year"] = year
-        laps["EventName"] = event_name
-        laps = enrich_laps(laps, session, event_name)
-        laps = ensure_lap_time_seconds(laps)
+        laps = ensure_lap_time_seconds(build_race_laps(session, year, event_name))
         laps = fit_kalman_per_stint(laps)
         return laps
     except Exception as exc:
@@ -338,26 +337,12 @@ def compute_sprint_calibration(
 # Parquet cache helpers
 # ---------------------------------------------------------------------------
 
-def _safe_name(event_name: str) -> str:
-    """Whitelist event-name chars so derived paths can't escape PARQUET_DIR.
-
-    Mirrors scripts.precache_races._safe_event_name. Keeps only word chars,
-    spaces and hyphens; strips separators, '..', drive letters.
-    """
-    import re
-    cleaned = re.sub(r"[^\w \-]", "", str(event_name), flags=re.UNICODE)
-    cleaned = cleaned.replace(" ", "_").replace("/", "-").strip("._-")
-    if not cleaned:
-        raise ValueError(f"Event name {event_name!r} has no path-safe characters")
-    return cleaned
-
-
 def quali_parquet_path(year: int, event_name: str) -> str:
-    return os.path.join(PARQUET_DIR, f"{year}_{_safe_name(event_name)}_quali.parquet")
+    return os.path.join(PARQUET_DIR, f"{year}_{safe_event_name(event_name)}_quali.parquet")
 
 
 def sprint_parquet_path(year: int, event_name: str) -> str:
-    return os.path.join(PARQUET_DIR, f"{year}_{_safe_name(event_name)}_sprint.parquet")
+    return os.path.join(PARQUET_DIR, f"{year}_{safe_event_name(event_name)}_sprint.parquet")
 
 
 def load_quali_df(year: int, event_name: str) -> pd.DataFrame:

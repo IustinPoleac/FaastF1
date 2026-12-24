@@ -1,0 +1,14 @@
+# The dashboard is designed dark. Without this, visitors whose computer is in
+# light mode got dark text on a dark background.
+[theme]
+base = "dark"
+primaryColor = "#E8002D"
+backgroundColor = "#0F0F0F"
+secondaryBackgroundColor = "#1A1A1A"
+textColor = "#FFFFFF"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

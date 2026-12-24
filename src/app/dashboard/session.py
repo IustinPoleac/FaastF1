@@ -28,43 +28,13 @@ class SessionData:
     vsc_active:  bool
     sc_laps:     list[int]
     vsc_laps:    list[int]
+    all_laps:    pd.DataFrame = field(default_factory=pd.DataFrame)  # in-laps and SC laps too
+    results:     pd.DataFrame = field(default_factory=pd.DataFrame)  # official classification
 
     # ── Weekend context (auto-loaded alongside race, None if unavailable) ────
     quali_df:         pd.DataFrame | None = field(default=None)   # one row per driver
     sprint_laps:      pd.DataFrame | None = field(default=None)   # sprint race laps w/ KF
     is_sprint_weekend: bool               = field(default=False)
-
-
-def _sc_lap_numbers(laps: pd.DataFrame, col: str) -> list[int]:
-    if col not in laps.columns:
-        return []
-    sub = laps[laps[col].fillna(0).astype(int) == 1]
-    return sorted(sub["LapNumber"].dropna().astype(int).unique().tolist())
-
-
-def _sc_lap_numbers_from_track_status(track_status_laps: pd.DataFrame) -> tuple[list[int], list[int]]:
-    """Return (SC laps, VSC laps) from LapNumber + TrackStatus rows.
-
-    Uses unfiltered session lap rows when available so SC-period laps that are
-    inaccurate are still counted in race-level SC/VSC banners and KPI cards.
-    """
-    from src.data.fetcher import _compute_lap_sc_flags
-
-    required = {"LapNumber", "TrackStatus"}
-    if track_status_laps is None or track_status_laps.empty:
-        return [], []
-    if not required.issubset(track_status_laps.columns):
-        return [], []
-
-    ts = track_status_laps[["LapNumber", "TrackStatus"]].dropna(subset=["LapNumber"]).copy()
-    if ts.empty:
-        return [], []
-    ts["LapNumber"] = ts["LapNumber"].astype(int)
-
-    by_lap = _compute_lap_sc_flags(ts)
-    sc_laps  = by_lap.loc[by_lap["_sc"]  == 1, "LapNumber"].astype(int).tolist()
-    vsc_laps = by_lap.loc[by_lap["_vsc"] == 1, "LapNumber"].astype(int).tolist()
-    return sorted(sc_laps), sorted(vsc_laps)
 
 
 @st.cache_data(show_spinner=False, ttl=86400)
@@ -82,6 +52,8 @@ def get_race_schedule(year: int) -> list[str]:
     ]
     try:
         import fastf1
+        from src.data.fetcher import init_cache
+        init_cache()
         schedule = fastf1.get_event_schedule(year, include_testing=False)
         return schedule["EventName"].dropna().tolist()
     except (ImportError, OSError, KeyError, ValueError) as exc:

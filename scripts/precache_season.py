@@ -20,6 +20,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import argparse
 import pandas as pd
 
+from src.data.standings import is_dnf
+
 PARQUET_DIR = os.path.join(os.path.dirname(__file__), "..", "data", "parquet")
 
 
@@ -39,32 +41,24 @@ def _parse_round(race_df: pd.DataFrame, desc_row: pd.Series,
                  year: int, rnd: int, session_type: str) -> list[dict]:
     """Extract rows from one Ergast content block."""
     rows = []
+    field = len(race_df)  # 20 cars until 2025, 22 from 2026
     race_name = str(desc_row.get("raceName", f"Round {rnd}"))
     race_date = pd.to_datetime(desc_row.get("raceDate", pd.NaT), errors="coerce")
 
     for _, row in race_df.iterrows():
         pos_raw = row.get("position")
-        pos_txt = str(row.get("positionText", "")).strip()
-        grid    = _safe_int(row.get("grid"), default=20)
+        grid    = _safe_int(row.get("grid"), default=field)  # 0 = pit lane start
         points  = float(row.get("points") or 0)
         status  = str(row.get("status", "")).strip()
         fl_rank = row.get("fastestLapRank")
 
-        # Numeric finish position; non-finishers (R / D / E / N / W) get pos=20
+        # Numeric finish position; anyone without one goes last
         try:
-            pos = int(pos_raw) if pd.notna(pos_raw) else 20
+            pos = int(pos_raw) if pd.notna(pos_raw) else field
         except (TypeError, ValueError):
-            pos = 20
+            pos = field
 
-        dnf = pos_txt not in {str(i) for i in range(1, 21)} or status not in (
-            "Finished", *[f"+{i} Lap" for i in range(1, 10)],
-            *[f"+{i} Laps" for i in range(1, 10)],
-        )
-        # Ergast uses "Finished" or "+N Lap(s)" for classified finishers
-        # Everything else (Accident, Engine, Mechanical, …) is a DNF.
-        dnf = status not in ("Finished",) and not (
-            status.startswith("+") and "Lap" in status
-        )
+        dnf = is_dnf(status)
 
         rows.append({
             "Year":             year,

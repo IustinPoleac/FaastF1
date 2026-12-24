@@ -36,7 +36,7 @@ def _psi(ref_counts: np.ndarray, current_series: pd.Series, bin_edges: list[floa
 
     actual_counts, _ = np.histogram(current_series.dropna(), bins=edges)
 
-    eps = 1e-6
+    eps = 1e-4  # an empty bin should not decide the result on its own
     e = ref_counts / (ref_counts.sum() + eps)
     a = actual_counts / (actual_counts.sum() + eps)
     e = np.clip(e, eps, None)
@@ -62,7 +62,12 @@ def save_reference_stats(df: pd.DataFrame, path: str) -> None:
         series = df[col].dropna()
         if len(series) < N_BINS:
             continue
-        counts, edges = np.histogram(series, bins=N_BINS)
+        # Quantile bins: equal-width bins put nearly every lap of a skewed feature
+        # into one bucket and then miss real shifts.
+        edges = np.unique(np.quantile(series, np.linspace(0, 1, N_BINS + 1)))
+        if len(edges) < 3:
+            edges = np.linspace(series.min(), series.min() + max(float(np.ptp(series)), 1.0), 3)
+        counts, edges = np.histogram(series, bins=edges)
         payload["features"][col] = {
             "mean": float(series.mean()),
             "std": float(series.std()),
@@ -170,7 +175,7 @@ def generate_markdown_report(report: dict, output_path: str) -> None:
 
     if report["alerted_features"]:
         lines += [
-            f"**{len(report['alerted_features'])} feature(s) show significant drift (PSI > {PSI_ALERT}) — retraining recommended:**",
+            f"**{len(report['alerted_features'])} feature(s) moved a lot (PSI > {PSI_ALERT}):**",
             "",
         ]
         for feat in report["alerted_features"]:

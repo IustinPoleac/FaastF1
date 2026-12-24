@@ -6,10 +6,9 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from src.config import SHAP_SAMPLE_SIZE
 from src.data.processor import prepare_X_y
-from ..charts import build_shap_bars, stratified_shap_sample
-from ..components import kpi_row, section_card_close, section_card_open, safe_warn
+from ..charts import build_contribution_bars
+from ..components import cached_value, kpi_row, section_card_close, section_card_open, safe_warn
 from ..models import align_X_to_model, load_xgb_binary
 from ..session import SessionData
 from ..theme import display_name
@@ -28,32 +27,22 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
 
     model = load_xgb_binary()
     if model is None:
-        st.warning("XGBoost binary model not trained. Run: `python src/models/pitstop.py`")
+        st.warning("XGBoost binary model not trained. Run: `python -m src.models.pitstop`")
         return
 
-    from src.models.pitstop import predict_with_uncertainty
+    from src.models.pitstop import get_shap_values
     X, y, feature_cols = prepare_X_y(feat_view)
     X, feature_cols = align_X_to_model(model, X, feature_cols)
-    r = predict_with_uncertainty(model, X, alpha=1 - state["confidence"])
-
-    last_p    = float(r["probs"][-1, 1]) if len(r["probs"]) > 0 else 0.0
-    base_rate = float((feat_view.get("WillPitInN", pd.Series(0, dtype=int)) == 1).mean())
-
-    # Cache SHAP computation in session_state — it is deterministic for a given
-    # session/driver/model and takes 1-3s; re-running on every tab visit is wasteful.
-    _cache_key = (
-        f"shap_{state['season']}_{state['gp']}"
-        f"_{state['driver']}_{state['model']}"
+    if len(X) == 0:
+        st.info("No laps to explain yet.")
+        return
+    latest = int(np.argmax(feat_view["LapNumber"].to_numpy()))
+    last_p = float(model.predict_proba(X[latest:latest + 1])[0, 1])
+    base_rate = float((feat_view["WillPitInN"] == 1).mean())
+    shap_vals = cached_value(
+        f"shap_{state['season']}_{state['gp']}_{state['driver']}_{state.get('lap')}",
+        lambda: get_shap_values(model, X),
     )
-    if _cache_key in st.session_state:
-        shap_vals, feature_cols = st.session_state[_cache_key]
-    else:
-        with st.spinner("Computing SHAP values…"):
-            sample = stratified_shap_sample(X, y, SHAP_SAMPLE_SIZE)
-            import shap as shap_lib
-            explainer = shap_lib.TreeExplainer(model)
-            shap_vals = explainer.shap_values(sample)
-        st.session_state[_cache_key] = (shap_vals, feature_cols)
 
     mean_abs  = np.abs(shap_vals).mean(axis=0)
     mean_shap = shap_vals.mean(axis=0)
@@ -122,14 +111,10 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
 
     col_a, col_b = st.columns(2)
     with col_a:
-        section_card_open("Feature impact · last lap",
+        section_card_open("Feature impact · latest lap shown",
                           "What pushed this lap's call · red → PIT · teal → STAY")
         try:
-            fig_local = build_shap_bars(
-                data, feat_view, scope="local",
-                sample_size=SHAP_SAMPLE_SIZE,
-                shap_vals=shap_vals, feature_cols=feature_cols,
-            )
+            fig_local = build_contribution_bars(shap_vals[latest], feature_cols, scope="lap")
             st.plotly_chart(fig_local, use_container_width=True,
                             config={"displayModeBar": False})
         except (KeyError, ValueError) as e:
@@ -138,11 +123,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     with col_b:
         section_card_open("Global importance", "Mean |SHAP| across all laps · top 12")
         try:
-            fig_global = build_shap_bars(
-                data, feat_view, scope="global",
-                sample_size=SHAP_SAMPLE_SIZE,
-                shap_vals=shap_vals, feature_cols=feature_cols,
-            )
+            fig_global = build_contribution_bars(shap_vals, feature_cols, scope="global")
             st.plotly_chart(fig_global, use_container_width=True,
                             config={"displayModeBar": False})
         except (KeyError, ValueError) as e:

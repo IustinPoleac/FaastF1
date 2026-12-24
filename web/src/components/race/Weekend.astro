@@ -1,0 +1,54 @@
+---
+import { lapTime, placing } from '../../lib/format';
+import type { Race, RaceDetail } from '../../lib/types';
+interface Props { race: Race; detail: RaceDetail }
+const { race, detail } = Astro.props;
+const { quali, sprint } = detail;
+const best = (q: (typeof quali)[number]) => q.q3 ?? q.q2 ?? q.q1;
+const pole = quali.length ? best(quali[0]) : null;
+const grid = new Map(race.drivers.map((d) => [d.code, d]));
+const moved = quali.filter((q) => { const d = grid.get(q.code); return d && d.grid !== q.position; }).length;
+---
+{quali.length > 0 && <section id="qualifying">
+  <h2>Qualifying</h2>
+  <p>{moved ? 'The last column differs from the first where penalties or withdrawals changed the grid.' : 'The race started in this order.'}</p>
+  <div class="table-scroll">
+    <table>
+      <caption class="visually-hidden">Qualifying times</caption>
+      <thead><tr><th class="num">Pos</th><th>Driver</th><th class="num wide">Q1</th><th class="num wide">Q2</th><th class="num">Q3</th><th class="num">Best, against pole</th><th class="num">Race grid</th></tr></thead>
+      <tbody>{quali.map((q) => {
+        const d = grid.get(q.code);
+        const b = best(q);
+        return (
+          <tr>
+            <td class="num">{q.position}</td>
+            <td class="name"><span class="swatch" style={`--team:${d?.color ?? 'var(--rule)'}`}></span>{q.name}</td>
+            <td class="num wide">{lapTime(q.q1)}</td>
+            <td class="num wide">{lapTime(q.q2)}</td>
+            <td class="num">{lapTime(q.q3)}</td>
+            <td class="num">{b === null ? 'No time' : q === quali[0] ? 'Pole' : `${b >= pole! ? '+' : '\u2212'}${Math.abs(b - pole!).toFixed(3)}`}</td>
+            <td class="num">{d ? (d.grid ? (d.grid === q.position ? d.grid : <strong>{d.grid}</strong>) : <strong>Pit lane</strong>) : 'Did not race'}</td>
+          </tr>
+        );
+      })}</tbody>
+    </table>
+  </div>
+  {sprint.length > 0 && <div>
+    <h3>Sprint</h3>
+    <div class="table-scroll">
+      <table>
+        <caption class="visually-hidden">Sprint result</caption>
+        <thead><tr><th class="num">Pos</th><th>Driver</th><th class="wide">Team</th><th class="num">Grid</th><th class="num">Points</th></tr></thead>
+        <tbody>{sprint.map((s) => (
+          <tr>
+            <td class="num">{placing(s.classified)}</td>
+            <td class="name"><span class="swatch" style={`--team:${grid.get(s.code)?.color ?? 'var(--rule)'}`}></span>{s.name}</td>
+            <td class="wide">{s.team}</td>
+            <td class="num">{s.grid || 'Pit lane'}</td>
+            <td class="num">{s.points || ''}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </div>}
+</section>}

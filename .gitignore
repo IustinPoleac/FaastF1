@@ -30,7 +30,7 @@ values.dev.yaml
 *.ff1pkl
 
 # ── Legacy pickle models (code-exec-on-load; superseded by native .json) ────
-# The app's shipped weights live in src/models/*.json, *.pt, *.npy and ARE
+# The shipped models live in artifacts/ and ARE
 # tracked on purpose — only the unsafe pickle format is excluded here.
 *.pkl
 
@@ -64,3 +64,14 @@ chroma_db/
 dbt_f1/target/
 dbt_f1/dbt_packages/
 dbt_f1/logs/
+
+# ── Website build ───────────────────────────────────────────────────────────
+web/dist/
+web/.astro/
+
+# ── Files set aside for manual deletion ─────────────────────────────────────
+_to_delete/
+Claude outputs/
+
+# dbt: an id made up for this computer
+dbt_f1/.user.yml

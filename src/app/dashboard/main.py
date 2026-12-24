@@ -3,8 +3,9 @@ FaastF1 · Strategy Terminal 3.0
 Run: streamlit run src/app/dashboard/main.py
 """
 
-import sys
+import logging
 import os
+import sys
 
 # Ensure project root is on sys.path so absolute imports work when this file
 # is run directly via `streamlit run src/app/dashboard/main.py`.
@@ -14,24 +15,35 @@ if _ROOT not in sys.path:
 
 import streamlit as st
 
+try:  # optional: read ANTHROPIC_API_KEY and friends from a local .env file
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(_ROOT, ".env"))
+except ImportError:
+    pass
+
 from src.app.dashboard.models import load_xgb_binary, load_xgb_multi
 from src.app.dashboard.session import SessionData
 from src.app.dashboard.sidebar import render_sidebar
 from src.app.dashboard.theme import get_custom_css, COLORS
-from src.app.dashboard.components import race_banner, sc_strip, lap_ruler_html
+from src.app.dashboard.components import race_banner, lap_ruler_html
 import src.app.dashboard.tabs as tabs
 
 
 _KEYBOARD_SHORTCUTS_JS = """
 <script>
 (function() {
+  if (window.__faastf1Keys) return;
+  window.__faastf1Keys = true;
   const TAB_KEY = 'faastf1_active_tab';
 
   function getTabs() {
-    return document.querySelectorAll('button[data-baseweb="tab"]');
+    return document.querySelectorAll('button[role="tab"]');
   }
 
+  let retry = null;
+
   function switchTab(n) {
+    clearInterval(retry);   // a pending restore must never undo a fresh choice
     const btns = getTabs();
     if (btns[n]) {
       sessionStorage.setItem(TAB_KEY, String(n));
@@ -39,49 +51,31 @@ _KEYBOARD_SHORTCUTS_JS = """
     }
   }
 
+  // Changing race rebuilds the tab bar on the first tab: go back to the one in
+  // use. React can override a single programmatic click, so try a few times.
   function restoreTab() {
+    clearInterval(retry);
     const saved = parseInt(sessionStorage.getItem(TAB_KEY) || '0');
-    if (saved === 0) return;
-    // Poll every 100ms for up to 1.5s. React can override a single programmatic
-    // click, so we keep asserting the correct tab until it sticks.
     let attempts = 0;
-    const retry = setInterval(() => {
-      const btns = getTabs();
-      const btn  = btns[saved];
-      if (btn && btn.getAttribute('aria-selected') !== 'true') {
-        btn.click();
-      }
-      if (++attempts >= 15) clearInterval(retry);
+    retry = setInterval(() => {
+      const btn = getTabs()[saved];
+      if (btn && btn.getAttribute('aria-selected') !== 'true') btn.click();
+      if (++attempts >= 10) clearInterval(retry);
     }, 100);
   }
 
-  function attachListeners() {
-    const btns = getTabs();
-    if (!btns.length) return false;
-    btns.forEach((btn, i) => {
-      // Guard with a data attribute so reruns never add duplicate listeners.
-      if (!btn.dataset.faastf1Bound) {
-        btn.dataset.faastf1Bound = '1';
-        btn.addEventListener('click', () => sessionStorage.setItem(TAB_KEY, String(i)));
-      }
-    });
-    return true;
-  }
+  document.addEventListener('click', (e) => {
+    if (!e.isTrusted) return;
+    const i = [...getTabs()].indexOf(e.target.closest('button[role="tab"]'));
+    if (i >= 0) { clearInterval(retry); sessionStorage.setItem(TAB_KEY, String(i)); }
+  }, true);
 
-  // Keep the observer running permanently — never disconnect it.
-  // Every Streamlit rerun mutates the DOM; debounce and start the retry loop.
-  let restoreTimer = null;
-  const obs = new MutationObserver(() => {
-    if (attachListeners()) {
-      clearTimeout(restoreTimer);
-      restoreTimer = setTimeout(restoreTab, 150);
-    }
-  });
-  obs.observe(document.body, { childList: true, subtree: true });
-
-  // Also run on initial page load.
-  attachListeners();
-  setTimeout(restoreTab, 150);
+  // Only a brand-new tab bar needs restoring, not every change on the page.
+  let known = null;
+  new MutationObserver(() => {
+    const first = getTabs()[0] || null;
+    if (first && first !== known) { known = first; restoreTab(); }
+  }).observe(document.body, { childList: true, subtree: true });
 
   document.addEventListener('keydown', function(e) {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
@@ -96,6 +90,15 @@ _KEYBOARD_SHORTCUTS_JS = """
 """
 
 
+def _strip_html(verdict: str, color: str, detail: str) -> str:
+    return (
+        f'<div style="font-family:\'JetBrains Mono\',monospace;font-size:11px;'
+        f'letter-spacing:0.04em;margin:4px 0 6px;">'
+        f'<span style="color:{color};font-weight:700;">{verdict}</span>'
+        f'<span style="color:{COLORS["text_2"]};"> · {detail}</span></div>'
+    )
+
+
 def _decision_readout_html(state: dict, data: SessionData, xgb_binary, xgb_multi) -> str:
     """One-line decision strip for the title bar: the most decision-critical
     numbers (pit chance now, pit window, recommended compound) visible from
@@ -107,10 +110,13 @@ def _decision_readout_html(state: dict, data: SessionData, xgb_binary, xgb_multi
     driver = str(state.get("driver", ""))
     if driver in ("", "All") or xgb_binary is None:
         return ""
+    lap = int(state.get("lap") or data.total_laps)
+    if lap >= data.total_laps:
+        return _strip_html("REPLAY", COLORS["text_2"], "move Race lap in the sidebar to see the call at any point")
     feat_df = data.label_df if data.label_df is not None else data.feat_df
     if feat_df is None or feat_df.empty or "Driver" not in feat_df.columns:
         return ""
-    drv = feat_df[feat_df["Driver"] == driver]
+    drv = feat_df[(feat_df["Driver"] == driver) & (feat_df["LapNumber"] <= lap)]
     if drv.empty or "LapNumber" not in drv.columns:
         return ""
     drv = drv.sort_values("LapNumber")
@@ -119,6 +125,7 @@ def _decision_readout_html(state: dict, data: SessionData, xgb_binary, xgb_multi
 
     def _compute() -> str:
         import numpy as np
+        from src.config import PIT_DECISION_THRESHOLD, PIT_WINDOW
         from src.data.processor import prepare_X_y, prepare_X_y_multiclass
         from src.app.dashboard.inference import predict_pitstop
         from src.app.dashboard.theme import COMPOUND_NAMES
@@ -129,47 +136,33 @@ def _decision_readout_html(state: dict, data: SessionData, xgb_binary, xgb_multi
         probs = np.asarray(r["probs"])[:, 1]
         p_now = float(probs[-1])
 
-        lap_nums = drv["LapNumber"].astype(int).to_numpy()[: len(probs)]
-        above = lap_nums[probs[: len(lap_nums)] >= 0.5]
-        window = f"L{above.min()}–L{above.max()}" if len(above) else None
-
         fit_txt = ""
-        if xgb_multi is not None:
+        # In the rain the tyre choice is worse than a guess, so it is not shown.
+        if xgb_multi is not None and not drv["WetRace"].any():
             Xm, _, colsm = prepare_X_y_multiclass(drv)
             rm = predict_pitstop(xgb_multi, Xm, colsm, alpha=alpha, mode="multiclass")
-            cls = int(np.asarray(rm["pred_class"])[-1])
-            if cls > 0:
-                fit_txt = COMPOUND_NAMES.get(cls, "")
+            best = int(np.asarray(rm["probs"])[-1, 1:].argmax()) + 1
+            fit_txt = COMPOUND_NAMES.get(best, "")
 
-        if p_now >= 0.5:
-            verdict, v_color = "PIT NOW", COLORS["accent"]
-        elif window:
+        if p_now >= PIT_DECISION_THRESHOLD:
+            verdict, v_color = "PIT WINDOW", COLORS["accent"]
+        elif p_now >= PIT_DECISION_THRESHOLD / 2:
             verdict, v_color = "WATCH", COLORS["medium"]
         else:
             verdict, v_color = "STAY OUT", COLORS["text_2"]
-
-        parts = [f"pit chance {p_now:.0%} (next 3 laps)"]
-        parts.append(f"window {window}" if window else "no clear window")
-        if fit_txt:
-            parts.append(f"fit {fit_txt}")
-        detail = " · ".join(parts)
-        return (
-            f'<div style="font-family:\'JetBrains Mono\',monospace;font-size:11px;'
-            f'letter-spacing:0.04em;margin:4px 0 6px;">'
-            f'<span style="color:{v_color};font-weight:700;">{verdict}</span>'
-            f'<span style="color:{COLORS["text_2"]};"> · {detail}</span>'
-            f'</div>'
-        )
+        detail = f"lap {int(drv['LapNumber'].iloc[-1])} · {p_now:.0%} chance of a stop in the next {PIT_WINDOW} laps"
+        if fit_txt and verdict != "STAY OUT":
+            detail += f" · likely tyre {fit_txt}"
+        return _strip_html(verdict, v_color, detail)
 
     try:
         key = (
             f"decision_strip_{state.get('season')}_{state.get('gp')}"
-            f"_{driver}_{state.get('confidence')}"
+            f"_{driver}_{lap}_{state.get('confidence')}"
         )
         return cached_value(key, _compute)
     except Exception:
-        import logging as _logging
-        _logging.getLogger(__name__).exception("Decision strip failed for %s", driver)
+        logging.getLogger(__name__).exception("Decision strip failed for %s", driver)
         return ""
 
 
@@ -189,18 +182,7 @@ def _title_bar(state: dict, data: SessionData,
     }.get(str(state.get("model", "")), str(state.get("model", ""))))
     conf_text = f"{float(state.get('confidence', 0.0)):.0%}"
 
-    # Compute current lap for the ruler: latest lap of the selected driver.
-    feat_df = data.label_df if data.label_df is not None else data.feat_df
-    current_lap = 0
-    if feat_df is not None and not feat_df.empty and "LapNumber" in feat_df.columns:
-        drv_df = (
-            feat_df[feat_df["Driver"] == raw_driver]
-            if raw_driver != "All" and "Driver" in feat_df.columns
-            else feat_df
-        )
-        if not drv_df.empty:
-            current_lap = int(drv_df["LapNumber"].max())
-
+    current_lap = int(state.get("lap") or data.total_laps)
     ruler = lap_ruler_html(data.total_laps, data.sc_laps, data.vsc_laps, current_lap)
     decision_html = _decision_readout_html(state, data, xgb_binary, xgb_multi)
 
@@ -217,7 +199,7 @@ def _title_bar(state: dict, data: SessionData,
             + " · ".join(parts) + "</span>"
         )
 
-    st.markdown(f"""
+    title_html = f"""
     <div style="padding:6px 0 10px;border-bottom:1px solid {COLORS['line']};margin-bottom:10px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:2px;">
         <div>
@@ -241,7 +223,21 @@ def _title_bar(state: dict, data: SessionData,
       {decision_html}
       {ruler}
     </div>
-    """, unsafe_allow_html=True)
+    """
+    # An empty legend leaves a blank line, which ends the HTML block in Markdown
+    # and printed a stray "</div>" on the page.
+    st.markdown("\n".join(line for line in title_html.splitlines() if line.strip()), unsafe_allow_html=True)
+
+
+def _open_race(season: int, gp: str, driver: str | None = None, lap: int | None = None) -> None:
+    """Button callback. Selector values may only be changed before they are drawn."""
+    st.session_state["season_select"] = season
+    st.session_state["gp_select"] = gp
+    st.session_state["gp_select_value"] = gp
+    st.session_state["_load_now"] = True
+    if driver:
+        st.session_state["_demo_driver"] = driver
+        st.session_state["_demo_lap"] = lap
 
 
 def _empty_state() -> None:
@@ -277,7 +273,7 @@ def _empty_state() -> None:
         the <strong style="color:{COLORS['text_2']}">Glossary</strong> at the top of each tab.
       </div>
       <div style="margin:0 auto 26px;">
-        <span style="{chip_style}" title="Predictions ship with statistically guaranteed coverage — at 90% confidence, the true outcome falls inside the prediction set 9 times out of 10.">CONFORMAL PREDICTION · 90% COVERAGE</span>
+        <span style="{chip_style}" title="Prediction sets are calibrated on races the model never saw, separately for laps before a stop and laps without one, so 90% means 90% of real stops too.">CONFORMAL PREDICTION SETS</span>
         <span style="{chip_style}" title="Every pit call is explained: SHAP values show which signals pushed the model toward PIT or STAY.">SHAP EXPLAINABILITY</span>
         <span style="{chip_style}" title="A Kalman filter tracks each tyre's latent degradation state lap by lap, smoothing out traffic and driver noise.">KALMAN TYRE STATE</span>
       </div>
@@ -309,7 +305,7 @@ def _empty_state() -> None:
             f'<div style="{num_style}">02</div>'
             f'<div style="font-size:12px;font-weight:700;color:{COLORS["text"]};margin-bottom:4px;">Select a driver</div>'
             f'<div style="font-size:11px;color:{COLORS["text_2"]};line-height:1.5;">'
-            f'The sidebar lets you focus on one driver or view all 20 at once.</div></div>',
+            f'The sidebar lets you focus on one driver or view the whole field at once.</div></div>',
             unsafe_allow_html=True,
         )
     with col3:
@@ -327,13 +323,9 @@ def _empty_state() -> None:
     st.markdown("<div style='height:14px;'></div>", unsafe_allow_html=True)
     _c1, _c2, _c3 = st.columns([1, 2, 1])
     with _c2:
-        if st.button("▶  Try a demo — 2024 Las Vegas GP · VER", key="demo_btn",
-                     use_container_width=True, type="primary"):
-            st.session_state["season_select"] = 2024
-            st.session_state["gp_select"] = "Las Vegas Grand Prix"
-            st.session_state["gp_select_value"] = "Las Vegas Grand Prix"
-            st.session_state["_demo_driver"] = "VER"
-            st.rerun()
+        st.button("▶  Try a demo — 2024 Las Vegas GP · VER", key="demo_btn",
+                  use_container_width=True, type="primary",
+                  on_click=_open_race, args=(2024, "Las Vegas Grand Prix", "VER", 9))
 
     st.markdown(
         f'<div style="font-size:11px;letter-spacing:0.12em;text-transform:uppercase;'
@@ -350,128 +342,40 @@ def _empty_state() -> None:
         for col, (yr, gp) in zip(cols, chunk):
             with col:
                 short = gp.replace(" Grand Prix", " GP")
-                if st.button(f"{yr}  ·  {short}", key=f"recent_{yr}_{gp}",
-                             use_container_width=True):
-                    # Pre-seed the sidebar selector widgets, then rerun so the
-                    # normal auto-load path picks up the new season/GP.
-                    st.session_state["season_select"] = yr
-                    st.session_state["gp_select"] = gp
-                    st.session_state["gp_select_value"] = gp
-                    st.rerun()
+                st.button(f"{yr}  ·  {short}", key=f"recent_{yr}_{gp}",
+                          use_container_width=True, on_click=_open_race, args=(yr, gp))
 
 
 def _auto_load_changed(state: dict) -> bool:
-    """Returns True when season/GP changed OR on first render (auto-load default race)."""
+    """True when the user picked another season or race.
+
+    The first render only remembers the default selection, so visitors see the
+    welcome page instead of whichever race happens to be first in the list.
+    """
     prev = st.session_state.get("_prev_session_key")
     curr = f"{state['season']}|{state['gp']}"
-    changed = prev != curr   # True on first render (None != curr) and on any change
+    changed = st.session_state.pop("_load_now", False) or (prev is not None and prev != curr)
     st.session_state["_prev_session_key"] = curr
     return changed
 
 
 def _load_with_spinners(season: int, gp: str) -> SessionData:
-    """Load race data, using Parquet-cached derived DataFrames when available.
-
-    For races that have been pre-cached with scripts/precache_races.py, the full
-    pipeline (Kalman, features, degradation, labels) is skipped — the results are
-    loaded from disk in ~0.5s instead of recomputed in ~1s.
-    """
-    from scripts.precache_races import load_race_fast, load_race_derived
-    from src.models.degradation_kalman import fit_kalman_per_stint
-    from src.data.processor import build_feature_matrix
-    from src.models.degradation import fit_degradation_rates
-    from src.data.labeler import add_strategic_labels
-    from src.app.dashboard.session import (
-        _sc_lap_numbers,
-        _sc_lap_numbers_from_track_status,
-    )
-    from src.data.fetcher import load_session
+    """Load one race; the first visit downloads it, later ones read the cache."""
+    from src.data.races import load_race
 
     placeholder = st.empty()
-    load_source = "live"
-
     with placeholder.container():
-        with st.spinner(f"Fetching lap data — {season} {gp}…"):
-            session = None
-            try:
-                laps = load_race_fast(season, gp)
-                load_source = "precache"
-                if "LapTimeSeconds" not in laps.columns:
-                    for col in laps.columns:
-                        if "LapTime" in col and col.endswith("Seconds"):
-                            laps["LapTimeSeconds"] = laps[col]
-                            break
-            except (FileNotFoundError, KeyError):
-                from src.data.fetcher import get_laps, enrich_laps
-                session = load_session(season, gp)
-                laps = get_laps(session)
-                laps["Year"] = season
-                laps["EventName"] = gp
-                laps = enrich_laps(laps, session, gp)
-                load_source = "live"
-    st.session_state["last_load_source"] = load_source
+        with st.spinner(f"Loading {season} {gp}…"):
+            race = load_race(season, gp)
+    st.session_state["last_load_source"] = race.source
 
-    # Try to load pre-computed derived DataFrames from Parquet cache.
-    cached = load_race_derived(season, gp)
-
-    with placeholder.container():
-        kf_cached = cached.get("kf")
-        feat_cached = cached.get("feat")
-        deg_cached = cached.get("deg")
-        if kf_cached is None or feat_cached is None:
-            with st.spinner("Running Kalman filter + feature engineering…"):
-                kf_df = kf_cached if kf_cached is not None else fit_kalman_per_stint(laps)
-                feat_df = feat_cached if feat_cached is not None else build_feature_matrix(laps, use_kalman=True)
-                deg_df = deg_cached if deg_cached is not None else fit_degradation_rates(laps)
-        else:
-            kf_df = kf_cached
-            feat_df = feat_cached
-            deg_df = deg_cached if deg_cached is not None else fit_degradation_rates(laps)
-
-    with placeholder.container():
-        if cached.get("label") is None:
-            with st.spinner("Building strategic labels…"):
-                compound_median_deg = (
-                    deg_df.groupby("Compound")["DegRate"].median().to_dict()
-                    if not deg_df.empty else None
-                )
-                label_df = add_strategic_labels(feat_df, compound_median_deg)
-        else:
-            label_df = cached["label"]
-
-        drivers    = sorted(laps["Driver"].dropna().unique().tolist())
-        total_laps = int(laps["LapNumber"].max()) if not laps.empty else 0
-        sc_laps: list[int] = []
-        vsc_laps: list[int] = []
-
-        has_track_status = (
-            "TrackStatus" in laps.columns
-            and laps["TrackStatus"].notna().any()
-        )
-        # Cached filtered laps can miss entire SC lap numbers; only trust local
-        # TrackStatus when we still have one row for every race lap.
-        local_trackstatus_complete = (
-            has_track_status
-            and ("LapNumber" in laps.columns)
-            and (laps["LapNumber"].dropna().nunique() >= total_laps)
-        )
-
-        if local_trackstatus_complete:
-            sc_laps, vsc_laps = _sc_lap_numbers_from_track_status(
-                laps[["LapNumber", "TrackStatus"]]
-            )
-
-        if not sc_laps and not vsc_laps:
-            if session is None:
-                with st.spinner("Loading session status timeline…"):
-                    session = load_session(season, gp)
-            try:
-                sc_laps, vsc_laps = _sc_lap_numbers_from_track_status(
-                    session.laps[["LapNumber", "TrackStatus"]].copy()
-                )
-            except (AttributeError, KeyError):
-                sc_laps = _sc_lap_numbers(laps, "SafetyCar")
-                vsc_laps = _sc_lap_numbers(laps, "VSC")
+    laps = race.pace_laps
+    everyone = race.all_laps
+    flags = everyone.groupby("LapNumber")[["SafetyCar", "VSC"]].max()
+    sc_laps = flags.index[flags["SafetyCar"] == 1].astype(int).tolist()
+    vsc_laps = flags.index[flags["VSC"] == 1].astype(int).tolist()
+    drivers = sorted(everyone["Driver"].dropna().unique().tolist())
+    total_laps = int(everyone["TotalLaps"].iloc[0])
 
     placeholder.empty()
 
@@ -479,10 +383,10 @@ def _load_with_spinners(season: int, gp: str) -> SessionData:
     from src.data.qualifying import (
         load_quali_df, load_sprint_laps,
         extract_quali_df, extract_sprint_laps,
-        is_sprint_weekend, compute_sprint_calibration,
+        is_sprint_weekend,
     )
-    quali_df: pd.DataFrame | None = None
-    sprint_laps_df: pd.DataFrame | None = None
+    quali_df = None
+    sprint_laps_df = None
     sprint_flag = False
 
     with placeholder.container():
@@ -509,8 +413,8 @@ def _load_with_spinners(season: int, gp: str) -> SessionData:
     placeholder.empty()
 
     return SessionData(
-        laps=laps, kf_df=kf_df, feat_df=feat_df, deg_df=deg_df,
-        label_df=label_df, drivers=drivers, total_laps=total_laps,
+        laps=laps, kf_df=race.kf, feat_df=race.features, deg_df=race.degradation,
+        label_df=race.features, all_laps=everyone, results=race.results, drivers=drivers, total_laps=total_laps,
         sc_active=len(sc_laps) > 0, vsc_active=len(vsc_laps) > 0,
         sc_laps=sc_laps, vsc_laps=vsc_laps,
         quali_df=quali_df if (quali_df is not None and not quali_df.empty) else None,
@@ -543,9 +447,8 @@ def main() -> None:
     # Inject CSS on every rerun (mtime-cached in theme.get_custom_css, so the
     # string is computed at most once per styles.css modification).
     st.markdown(get_custom_css(), unsafe_allow_html=True)
-    if not st.session_state.get("_js_injected"):
-        st.markdown(_KEYBOARD_SHORTCUTS_JS, unsafe_allow_html=True)
-        st.session_state["_js_injected"] = True
+    # st.markdown strips <script>, so the shortcuts never ran before.
+    st.html(_KEYBOARD_SHORTCUTS_JS, unsafe_allow_javascript=True)
 
     xgb_binary = load_xgb_binary()
     xgb_multi  = load_xgb_multi()
@@ -566,15 +469,20 @@ def main() -> None:
             st.session_state.drivers = data.drivers
             _clear_caches()
             # Clear tab-level widget state so driver selectors reset to new race defaults.
-            for key in ("h2h_d1", "h2h_d2", "pos_tracker_drivers", "driver_value"):
+            for key in ("h2h_d1", "h2h_d2", "pos_tracker_drivers", "driver_value", "race_lap",
+                        "agent_retriever", "agent_history"):
                 st.session_state.pop(key, None)
             # Demo flow: pre-select the showcase driver, then rerun once so the
             # sidebar (already rendered this run) picks up the new default.
             demo_drv = st.session_state.pop("_demo_driver", None)
+            st.session_state["race_lap"] = st.session_state.pop("_demo_lap", data.total_laps)
             if demo_drv and demo_drv in (data.drivers or []):
                 st.session_state["driver_value"] = demo_drv
-                st.session_state.pop("driver_select", None)
-                st.rerun()
+            st.session_state.pop("driver_select", None)
+            st.session_state["_prev_session_key"] = f"{state['season']}|{state['gp']}"
+            st.rerun()  # the sidebar was drawn before this race was loaded
+        except (st.runtime.scriptrunner.RerunException, st.runtime.scriptrunner.StopException):
+            raise
         except Exception as e:
             err = str(e)
             if "DataNotLoadedError" in type(e).__name__ or "not been loaded" in err:
@@ -586,15 +494,14 @@ def main() -> None:
             else:
                 # Log the full exception server-side; show the user a generic
                 # message so internal paths / library internals aren't disclosed.
-                import logging as _logging
-                _logging.getLogger(__name__).exception(
+                logging.getLogger(__name__).exception(
                     "Session load failed for %s %s", state["season"], state["gp"]
                 )
                 st.error(
                     "Failed to load this session. Please try another race; "
                     "if the problem persists, check the server logs."
                 )
-            st.session_state["_prev_session_key"] = None  # allow retry on next change
+            st.session_state.data = None
             st.stop()
 
     if st.session_state.data is None:
@@ -605,6 +512,17 @@ def main() -> None:
 
     # ── Title strip ──────────────────────────────────────────────────────────
     _title_bar(state, data, xgb_binary, xgb_multi)
+
+    from src.config import TRAIN_YEARS
+    if int(state["season"]) in TRAIN_YEARS:
+        st.caption(
+            f"The models were trained on {TRAIN_YEARS[0]}–{TRAIN_YEARS[-1]}, so calls for this race look "
+            f"better than they would live. Seasons from {TRAIN_YEARS[-1] + 1} on were never seen in training."
+        )
+    if bool(data.all_laps["WetRace"].iloc[0]):
+        st.caption("Wet race: stops are harder to predict in the rain, and the tyre recommendation does not apply.")
+    if not bool(data.all_laps["TyreDataOk"].iloc[0]):
+        st.caption("The official feed lost tyre data for this race, so the calls are not reliable.")
 
     # ── Race status banner ───────────────────────────────────────────────────
     if data.sc_active:
@@ -624,11 +542,11 @@ def main() -> None:
     # Tabs treat feat_view as read-only; skip the .copy() to avoid duplicating
     # the full feature frame on every rerun. Tabs that mutate (rare) make their
     # own local copy.
-    feat_view = (
-        feat_df[feat_df["Driver"] == driver]
-        if driver != "All"
-        else feat_df
-    )
+    # Every feature is causal, so cutting the frame at the chosen lap shows
+    # exactly what the models would have said at that moment.
+    feat_view = feat_df[feat_df["LapNumber"] <= int(state.get("lap") or data.total_laps)]
+    if driver != "All":
+        feat_view = feat_view[feat_view["Driver"] == driver]
 
     # ── Tabs (keyboard shortcuts 1–8) ────────────────────────────────────────
     # Tabs follow a pre-race → live → post-race workflow:

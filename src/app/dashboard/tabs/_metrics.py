@@ -17,6 +17,8 @@ def total_pits(laps: pd.DataFrame) -> int:
     """
     if laps is None or laps.empty:
         return 0
+    if "PitStop" in laps.columns:
+        return int(laps["PitStop"].sum())
     if "Stint" in laps.columns:
         return int(
             laps.groupby("Driver")["Stint"].max().sub(1).clip(lower=0).sum()
@@ -31,7 +33,9 @@ def avg_pit_lap(laps: pd.DataFrame) -> float | None:
     """Average lap number at which pit stops occur, or None if unknown."""
     if laps is None or laps.empty or "LapNumber" not in laps.columns:
         return None
-    if "PitInTime" in laps.columns and laps["PitInTime"].notna().any():
+    if "PitStop" in laps.columns:
+        pit_laps = laps.loc[laps["PitStop"] == 1, "LapNumber"]
+    elif "PitInTime" in laps.columns and laps["PitInTime"].notna().any():
         pit_laps = laps.loc[laps["PitInTime"].notna(), "LapNumber"]
     elif "Stint" in laps.columns:
         pit_laps = laps.loc[
@@ -57,6 +61,8 @@ def driver_pits(laps: pd.DataFrame, driver: str) -> int:
     drv = laps[laps["Driver"] == driver]
     if drv.empty:
         return 0
+    if "PitStop" in drv.columns:
+        return int(drv["PitStop"].sum())
     if "Stint" in drv.columns:
         return int(max(0, int(drv["Stint"].max()) - 1))
     if "PitInTime" in drv.columns:

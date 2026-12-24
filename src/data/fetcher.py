@@ -13,7 +13,9 @@ from src.utils.helpers import ensure_lap_time_seconds
 log = logging.getLogger(__name__)
 
 CACHE_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data")
-RACES_TO_SKIP: set[str] = set()
+DRY_COMPOUNDS = ["SOFT", "MEDIUM", "HARD"]
+WET_COMPOUNDS = ["INTERMEDIATE", "WET"]
+PIT_LOSS_S = 22.0  # typical time lost to a stop under green, seconds
 _CACHE_INITIALISED: bool = False
 
 
@@ -40,6 +42,27 @@ def load_session(year: int, gp: str | int, session_type: str = "R") -> fastf1.co
     session = fastf1.get_session(year, gp, session_type)
     session.load(telemetry=False, weather=True, messages=True)
     return session
+
+
+def load_race_session(year: int, event_name: str):
+    """A finished Grand Prix from FastF1, or from OpenF1 when FastF1 has no laps.
+
+    Formula 1 closed its timing archive to visitors without an F1TV login on
+    15 October 2026, so FastF1 alone no longer returns new races. Both sources
+    give the same laps, tyres and stops; tests/test_openf1.py compares them.
+    """
+    from src.data import openf1
+
+    try:
+        session = load_session(year, event_name)
+        if len(session.laps) > 100:
+            return session
+        reason = "no laps"
+    except Exception as exc:
+        reason = type(exc).__name__
+    log.info("FastF1 has no data for %s %s (%s); using OpenF1", year, event_name, reason)
+    event = fastf1.get_event(year, event_name)
+    return openf1.load_session(year, int(event["RoundNumber"]), pd.Timestamp(event["EventDate"]))
 
 
 def get_laps(session: fastf1.core.Session) -> pd.DataFrame:
@@ -84,7 +107,9 @@ def enrich_laps(
     session: fastf1.core.Session,
     event_name: str,
 ) -> pd.DataFrame:
-    """Add contextual columns to a laps DataFrame for a single session.
+    """Add contextual columns to the laps of a single session.
+
+    Pass the UNFILTERED laps; see `_compute_gaps` and `_add_pit_context`.
 
     Adds: TrackTemp, SafetyCar, VSC, GapAhead, GapBehind,
           TeammateAge, CircuitDegMultiplier, LapTimeSeconds.
@@ -100,48 +125,16 @@ def enrich_laps(
     laps["SafetyCar"], laps["VSC"] = _sc_from_lap_track_status(laps, session)
 
     laps["GapAhead"], laps["GapBehind"] = _compute_gaps(laps)
+    laps["PositionsLostIfPit"] = _positions_lost_if_pit(laps)
+    laps = _add_pit_context(laps)
     laps["TeammateAge"] = _compute_teammate_tyre_age(laps)
     laps["CircuitDegMultiplier"] = CIRCUIT_DEG_MULTIPLIERS.get(event_name, 1.0)
     return laps
 
 
-def load_multiple_races(years: list[int], exclude_wet: bool = True) -> pd.DataFrame:
-    all_laps = []
-    for year in years:
-        schedule = fastf1.get_event_schedule(year, include_testing=False)
-        for _, event in schedule.iterrows():
-            event_name = event["EventName"]
-            if event_name in RACES_TO_SKIP:
-                continue
-            try:
-                session = load_session(year, event_name)
-                laps = get_laps(session)
-                weather = get_weather(session)
-
-                if exclude_wet and _is_wet_race(weather):
-                    log.info("Skipping wet race: %s %s", year, event_name)
-                    continue
-
-                laps["Year"] = year
-                laps["EventName"] = event_name
-                laps = enrich_laps(laps, session, event_name)
-                all_laps.append(laps)
-                log.info("Loaded: %s %s (%d laps)", year, event_name, len(laps))
-            except (OSError, ValueError, KeyError, RuntimeError) as exc:
-                log.warning("Failed: %s %s — %s", year, event_name, exc)
-
-    return pd.concat(all_laps, ignore_index=True) if all_laps else pd.DataFrame()
-
-
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
-
-def _is_wet_race(weather: pd.DataFrame) -> bool:
-    if weather.empty or "Rainfall" not in weather.columns:
-        return False
-    return weather["Rainfall"].sum() > 0
-
 
 def _merge_track_temp(laps: pd.DataFrame, weather: pd.DataFrame) -> pd.Series:
     if weather.empty or "TrackTemp" not in weather.columns:
@@ -275,42 +268,140 @@ def _merge_track_status(
 
 
 def _compute_gaps(laps: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
-    """Estimate gap ahead/behind using cumulative lap time differences.
+    """Gap in seconds to the cars directly ahead and behind at the finish line.
 
-    Vectorised: no per-row or per-lap-group Python loops.
-    Note: assumes no retirements — gaps will be incorrect if a driver
-    leaves the race mid-session.
+    Uses ``Time`` (the session clock when the lap was completed), so the gap is
+    the real on-track interval. Both values are positive; the leader has no gap
+    ahead and the last car has no gap behind (NaN).
+
+    Must be called on the UNFILTERED laps: a neighbour whose lap was dropped
+    would otherwise make the gap jump to the next car along. Summing lap times
+    instead of reading the clock is not equivalent, because every dropped
+    in-lap, out-lap or safety-car lap silently shifts the driver's total.
     """
-    if "LapTimeSeconds" not in laps.columns:
-        if "LapTime" in laps.columns:
-            laps = laps.copy()
-            laps["LapTimeSeconds"] = laps["LapTime"].dt.total_seconds()
-        else:
-            na = pd.Series([float("nan")] * len(laps), index=laps.index)
-            return na, na.copy()
-
-    if "Position" not in laps.columns:
-        na = pd.Series([float("nan")] * len(laps), index=laps.index)
+    na = pd.Series(np.nan, index=laps.index, dtype=float)
+    clock = _session_clock_seconds(laps)
+    if clock is None or "LapNumber" not in laps.columns:
         return na, na.copy()
 
-    laps = laps.copy()
-    laps["CumTime"] = laps.groupby("Driver")["LapTimeSeconds"].cumsum()
+    df = pd.DataFrame({"LapNumber": laps["LapNumber"], "Clock": clock}).dropna()
+    df = df.sort_values(["LapNumber", "Clock"])
+    grp = df.groupby("LapNumber")["Clock"]
+    ahead = grp.diff()
+    behind = -grp.diff(-1)
+    return ahead.reindex(laps.index), behind.reindex(laps.index)
 
-    # Sort by lap then position so shift(-1)/shift(1) give adjacent cars.
-    valid = laps.dropna(subset=["Position", "CumTime"]).sort_values(
-        ["LapNumber", "Position"]
-    )
-    grp = valid.groupby("LapNumber")["CumTime"]
-    # diff()  = current - previous (= gap to car directly ahead)
-    # diff(-1)= current - next     (= -(gap from car directly behind))
-    valid = valid.copy()
-    valid["GapAhead"]  = grp.diff()
-    valid["GapBehind"] = grp.diff(-1)
 
-    return (
-        valid["GapAhead"].reindex(laps.index),
-        valid["GapBehind"].reindex(laps.index),
+def _session_clock_seconds(laps: pd.DataFrame) -> pd.Series | None:
+    """Session time at lap completion in seconds, from raw or cached laps."""
+    if "TimeSeconds" in laps.columns:
+        return laps["TimeSeconds"].astype(float)
+    if "Time" in laps.columns:
+        return laps["Time"].dt.total_seconds()
+    return None
+
+
+def _positions_lost_if_pit(laps: pd.DataFrame, pit_loss: float = PIT_LOSS_S) -> pd.Series:
+    """How many cars would get past if the driver stopped at the end of this lap."""
+    out = pd.Series(np.nan, index=laps.index, dtype=float)
+    clock = _session_clock_seconds(laps)
+    if clock is None:
+        return out
+    for _, idx in laps.groupby("LapNumber").groups.items():
+        t = clock.loc[idx].dropna().sort_values()
+        v = t.to_numpy()
+        lost = np.searchsorted(v, v + pit_loss, side="right") - np.arange(len(v)) - 1
+        out.loc[t.index] = lost
+    return out
+
+
+def _add_pit_context(laps: pd.DataFrame) -> pd.DataFrame:
+    """Label real pit stops and what happens next, from the UNFILTERED laps.
+
+    In-laps are never marked accurate by FastF1, so doing this after filtering
+    loses the exact lap of every stop. Pit entries that are not tyre stops are
+    excluded: driving in to retire (no later lap), the queue under a red flag
+    (track status 5), and passes without a tyre change, such as a drive-through
+    penalty or a safety car leading the field through the pit lane.
+
+    Adds: PitStop, LapsUntilPit, NextStintCompound, StopsMade,
+          NeedsCompoundChange, FieldPitsLast3.
+    """
+    laps = laps.sort_values(["Driver", "LapNumber"]).copy()
+    pit_col = "PitInTime" if "PitInTime" in laps.columns else "PitInTimeSeconds"
+    entered = laps[pit_col].notna() if pit_col in laps.columns else pd.Series(False, index=laps.index)
+    red = laps.get("TrackStatus", pd.Series("", index=laps.index)).fillna("").astype(str).str.contains("5")
+
+    grp = laps.groupby("Driver", sort=False)
+    has_next = grp["LapNumber"].shift(-1).notna()
+    same_tyres = (grp["Compound"].shift(-1) == laps["Compound"]) & (
+        grp["TyreLife"].shift(-1) > laps["TyreLife"]
     )
+    laps["PitStop"] = (entered & has_next & ~red & ~same_tyres).astype(int)
+    laps["StopsMade"] = laps.groupby("Driver", sort=False)["PitStop"].cumsum()
+
+    # Lap number and new compound of the next stop, looking strictly forward.
+    pit_lap = laps["LapNumber"].where(laps["PitStop"] == 1)
+    next_compound = laps.groupby("Driver", sort=False)["Compound"].shift(-1).where(laps["PitStop"] == 1)
+    fut_lap = pit_lap.groupby(laps["Driver"], sort=False).shift(-1)
+    fut_cmp = next_compound.groupby(laps["Driver"], sort=False).shift(-1)
+    laps["LapsUntilPit"] = (
+        fut_lap.groupby(laps["Driver"], sort=False).bfill() - laps["LapNumber"]
+    )
+    laps["NextStintCompound"] = fut_cmp.groupby(laps["Driver"], sort=False).bfill()
+
+    # Two-compound rule: a driver who has only used one dry compound still owes
+    # a stop. Using a wet-weather tyre lifts the obligation.
+    dry = {c: (laps["Compound"] == c).groupby(laps["Driver"], sort=False).cummax()
+           for c in DRY_COMPOUNDS}
+    n_dry = sum(v.astype(int) for v in dry.values())
+    wet = laps["Compound"].isin(WET_COMPOUNDS).groupby(laps["Driver"], sort=False).cummax()
+    laps["NeedsCompoundChange"] = ((n_dry < 2) & ~wet).astype(int)
+
+    # Share of the field that stopped on this lap or the two before it.
+    per_lap = laps.groupby("LapNumber").agg(p=("PitStop", "sum"), n=("Driver", "nunique")).sort_index()
+    roll = per_lap["p"].rolling(3, min_periods=1).sum() / per_lap["n"].clip(lower=1)
+    laps["FieldPitsLast3"] = laps["LapNumber"].map(roll).astype(float)
+    return laps
+
+
+def is_wet_race(laps: pd.DataFrame, min_share: float = 0.05) -> bool:
+    """True when a meaningful share of the race was run on wet-weather tyres.
+
+    A few drops recorded by the weather station used to discard whole dry races.
+    """
+    if laps.empty or "Compound" not in laps.columns:
+        return False
+    return bool(laps["Compound"].isin(WET_COMPOUNDS).mean() > min_share)
+
+
+def has_tyre_data(laps: pd.DataFrame, max_unknown: float = 0.05) -> bool:
+    """False when the timing feed lost the tyre information for this race.
+
+    Happens now and then (Miami 2025 has no compound for almost half the laps).
+    Such a race can be shown but must not be learned from or scored.
+    """
+    return bool((~laps["Compound"].isin(DRY_COMPOUNDS + WET_COMPOUNDS)).mean() <= max_unknown)
+
+
+def build_race_laps(session: fastf1.core.Session, year: int, event_name: str) -> pd.DataFrame:
+    """Every lap of one race with context columns, in-laps and SC laps included.
+
+    This is the single source for features and charts. Callers that want only
+    representative pace laps filter on ``IsAccurate``.
+    """
+    laps = session.laps.copy().reset_index(drop=True)
+    laps["Year"] = year
+    laps["EventName"] = event_name
+    laps = enrich_laps(laps, session, event_name)
+    try:
+        total = int(session.total_laps)
+    except Exception:
+        total = 0
+    laps["TotalLaps"] = max(total, int(laps["LapNumber"].max()))
+    laps["WetRace"] = is_wet_race(laps)
+    laps["TyreDataOk"] = has_tyre_data(laps)
+    return laps
 
 
 def _compute_teammate_tyre_age(laps: pd.DataFrame) -> pd.Series:
@@ -345,10 +436,5 @@ def _compute_teammate_tyre_age(laps: pd.DataFrame) -> pd.Series:
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     log.info("Loading 2023 Bahrain GP as smoke test…")
-    s = load_session(2023, "Bahrain Grand Prix")
-    laps = get_laps(s)
-    laps["Year"] = 2023
-    laps["EventName"] = "Bahrain Grand Prix"
-    laps = enrich_laps(laps, s, "Bahrain Grand Prix")
-    log.info("Laps: %d", len(laps))
-    print(laps[["Driver", "LapNumber", "Compound", "TyreLife", "GapAhead", "SafetyCar", "TeammateAge"]].head(15))
+    laps = build_race_laps(load_session(2023, "Bahrain Grand Prix"), 2023, "Bahrain Grand Prix")
+    print(laps[["Driver", "LapNumber", "Compound", "TyreLife", "GapAhead", "PitStop", "LapsUntilPit"]].head(15))

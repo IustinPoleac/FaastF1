@@ -8,10 +8,10 @@ import streamlit as st
 
 from ..components import cached_figure, kpi_row, section_card_close, section_card_open, safe_warn
 from ..session import SessionData
-from ..theme import COLORS, TEAM_COLORS, apply_theme, empty_fig
+from ..theme import COLORS, apply_theme, driver_colors, empty_fig
 
 
-# Fallback palette for drivers not in TEAM_COLORS
+# Fallback palette for drivers without a known team
 _DRIVER_PALETTE = [
     "#00D2BE", "#FF8000", "#0090FF", "#006F62", "#B6BABD",
     "#FF87BC", "#64C4FF", "#FFF500", "#2293D1", "#358C75",
@@ -22,11 +22,12 @@ _DRIVER_PALETTE = [
 def _position_chart(laps: pd.DataFrame, drivers: list[str]) -> go.Figure:
     fig = go.Figure()
     _fallback = list(_DRIVER_PALETTE)
+    palette = driver_colors(laps)
     for i, drv in enumerate(drivers):
         sub = laps[laps["Driver"] == drv].dropna(subset=["Position"]).sort_values("LapNumber")
         if sub.empty:
             continue
-        color = TEAM_COLORS.get(drv, _fallback[i % len(_fallback)])
+        color = palette.get(drv, _fallback[i % len(_fallback)])
         fig.add_trace(go.Scatter(
             x=sub["LapNumber"],
             y=sub["Position"],
@@ -65,8 +66,9 @@ def _gains_chart(laps: pd.DataFrame, drivers: list[str]) -> go.Figure:
 
     df = pd.DataFrame(rows).sort_values("Gain", ascending=False)
     # Use team colors; alpha-tint losers to signal direction without losing identity.
+    palette = driver_colors(laps)
     bar_colors = [
-        TEAM_COLORS.get(drv, COLORS["stay"] if g >= 0 else COLORS["accent"])
+        palette.get(drv, COLORS["stay"] if g >= 0 else COLORS["accent"])
         for drv, g in zip(df["Driver"], df["Gain"])
     ]
 
@@ -87,7 +89,7 @@ def _gains_chart(laps: pd.DataFrame, drivers: list[str]) -> go.Figure:
 
 
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
-    laps    = data.laps
+    laps    = data.all_laps
     drivers = data.drivers
 
     if "Position" not in laps.columns:
@@ -100,11 +102,19 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         return
 
     # ── KPIs ──────────────────────────────────────────────────────────────────
+    # Official classification when we have it: a retired car keeps the position
+    # it held on its last lap, so lap data alone gives duplicate finishers.
+    official = data.results.set_index("Driver") if not data.results.empty else None
+
     def _final_pos(drv: str) -> int | None:
+        if official is not None and drv in official.index and pd.notna(official.at[drv, "Position"]):
+            return int(official.at[drv, "Position"])
         sub = pos_laps[pos_laps["Driver"] == drv].sort_values("LapNumber")
         return int(sub.iloc[-1]["Position"]) if not sub.empty else None
 
     def _start_pos(drv: str) -> int | None:
+        if official is not None and drv in official.index and official.at[drv, "GridPosition"] > 0:
+            return int(official.at[drv, "GridPosition"])
         sub = pos_laps[pos_laps["Driver"] == drv].sort_values("LapNumber")
         return int(sub.iloc[0]["Position"]) if not sub.empty else None
 
@@ -127,6 +137,8 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
 
     winner_sub = pos_laps[pos_laps["Position"] == 1].sort_values("LapNumber")
     winner = winner_sub.iloc[-1]["Driver"] if not winner_sub.empty else "–"
+    if official is not None and (official["Position"] == 1).any():
+        winner = official.index[official["Position"] == 1][0]
     kpi_row([
         dict(label="Race Winner", value=winner, unit="P1 finish", foot_left="final lap"),
         dict(label="Biggest Gainer", value=top_gainer, unit="positions",

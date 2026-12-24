@@ -10,7 +10,7 @@ import streamlit as st
 from ..components import (
     _esc, cached_figure, compound_badge, kpi_row, section_card_close, section_card_open, safe_warn,)
 from ..session import SessionData
-from ..theme import COLORS, COMPOUND_COLOR, TEAM_COLORS, apply_theme, hex_to_rgba, empty_fig
+from ..theme import COLORS, apply_theme, driver_colors, hex_to_rgba, empty_fig
 from ._helpers import fmt_lap
 from ._metrics import driver_pits as _driver_pits
 
@@ -114,10 +114,11 @@ def _radar_chart(
     return apply_theme(fig, height=320)
 
 
-def _driver_colors(d1: str, d2: str) -> tuple[str, str]:
+def _pair_colors(laps: pd.DataFrame, d1: str, d2: str) -> tuple[str, str]:
     """Return display colors for two drivers: team color if known, else accent/inter."""
-    c1 = TEAM_COLORS.get(d1, COLORS["accent"])
-    c2 = TEAM_COLORS.get(d2, COLORS["stay"])
+    palette = driver_colors(laps)
+    c1 = palette.get(d1, COLORS["accent"])
+    c2 = palette.get(d2, COLORS["stay"])
     # If both drivers share the same team color, nudge d2 to teal to stay
     # distinguishable (teal vs red is colour-vision-deficiency safe).
     if c1 == c2:
@@ -127,8 +128,7 @@ def _driver_colors(d1: str, d2: str) -> tuple[str, str]:
 
 def _lap_time_comparison(laps: pd.DataFrame, d1: str, d2: str) -> go.Figure:
     fig = go.Figure()
-    color1, color2 = _driver_colors(d1, d2)
-    colors = [color1, color2]
+    colors = _pair_colors(laps, d1, d2)
     for drv, color in zip([d1, d2], colors):
         sub = laps[laps["Driver"] == drv].sort_values("LapNumber")
         if sub.empty:
@@ -145,17 +145,21 @@ def _lap_time_comparison(laps: pd.DataFrame, d1: str, d2: str) -> go.Figure:
 
 def _gap_evolution(laps: pd.DataFrame, d1: str, d2: str,
                    color1: str = "", color2: str = "") -> go.Figure:
-    """Cumulative time gap: positive = d1 leads d2."""
-    if "LapTimeSeconds" not in laps.columns:
+    """Gap at the finish line on each lap: positive = d1 leads d2.
+
+    Read from the session clock. Adding up lap times drifts by a whole pit stop
+    as soon as one driver's in-lap or out-lap is missing.
+    """
+    if "TimeSeconds" not in laps.columns:
         return empty_fig(height=260)
 
-    s1 = laps[laps["Driver"] == d1].set_index("LapNumber")["LapTimeSeconds"]
-    s2 = laps[laps["Driver"] == d2].set_index("LapNumber")["LapTimeSeconds"]
+    s1 = laps[laps["Driver"] == d1].set_index("LapNumber")["TimeSeconds"].dropna()
+    s2 = laps[laps["Driver"] == d2].set_index("LapNumber")["TimeSeconds"].dropna()
     common = s1.index.intersection(s2.index)
     if common.empty:
         return empty_fig(height=260)
 
-    gap = (s2.loc[common] - s1.loc[common]).cumsum()
+    gap = s2.loc[common] - s1.loc[common]
     c1 = color1 or COLORS["inter"]
     c2 = color2 or COLORS["accent"]
 
@@ -209,15 +213,14 @@ def _gap_evolution(laps: pd.DataFrame, d1: str, d2: str,
         )
     fig.update_layout(
         xaxis_title="Lap",
-        yaxis_title=f"Cumulative gap (s) · + = {d1} leads",
+        yaxis_title=f"Gap (s) · + = {d1} leads",
     )
     return apply_theme(fig, height=260)
 
 
 def _deg_comparison(kf_df: pd.DataFrame, d1: str, d2: str) -> go.Figure:
     fig = go.Figure()
-    color1, color2 = _driver_colors(d1, d2)
-    colors = [color1, color2]
+    colors = _pair_colors(kf_df, d1, d2)
     for drv, color in zip([d1, d2], colors):
         sub = kf_df[kf_df["Driver"] == drv].dropna(subset=["KF_DegRate"]).sort_values("LapNumber")
         if sub.empty:
@@ -290,14 +293,14 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     def _driver_stats(drv: str) -> dict:
         sub = laps[laps["Driver"] == drv]
         best = sub["LapTimeSeconds"].min() if "LapTimeSeconds" in sub.columns else None
-        pits = _driver_pits(laps, drv)
+        pits = _driver_pits(data.all_laps, drv)
         stints = sub["Stint"].nunique() if "Stint" in sub.columns else "–"
         kf_sub = data.kf_df[data.kf_df["Driver"] == drv]
         avg_deg = kf_sub["KF_DegRate"].dropna().mean() if not kf_sub.empty else None
         return dict(best=best, pits=pits, stints=stints, avg_deg=avg_deg)
 
     s1, s2 = _driver_stats(d1), _driver_stats(d2)
-    color1, color2 = _driver_colors(d1, d2)
+    color1, color2 = _pair_colors(laps, d1, d2)
 
     st.markdown(f"""
     <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:0;
@@ -356,12 +359,12 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     # ── Gap evolution + deg rate side by side ─────────────────────────────
     col_a, col_b = st.columns(2)
     with col_a:
-        section_card_open("Cumulative Time Gap",
+        section_card_open("Gap Between Them",
                           f"+ = {d1} leads · − = {d2} leads")
         try:
             fig_gap = cached_figure(
                 f"h2h_gap_{pair_key}",
-                lambda: _gap_evolution(laps, d1, d2, color1=color1, color2=color2),
+                lambda: _gap_evolution(data.all_laps, d1, d2, color1=color1, color2=color2),
             )
             st.plotly_chart(fig_gap, use_container_width=True, config={"displayModeBar": False})
         except (KeyError, ValueError) as e:

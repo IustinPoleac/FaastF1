@@ -1,0 +1,84 @@
+---
+import { races } from '../lib/data';
+import { url } from '../lib/format';
+import { SITE } from '../lib/site';
+
+const here = Astro.url.pathname;
+const on = (path: string) => here.startsWith(url(path));
+const years = [...new Set(races.map((r) => r.year))].sort((a, b) => b - a);
+const links = [{ href: 'races/', label: 'Races' }, { href: 'seasons/', label: 'Seasons' }, { href: 'how-it-works/', label: 'How it works' }];
+---
+<site-bar data-calendar={url('data/calendar.json')} data-races={url('races/')}>
+  <header class="wrap bar">
+    <a class="mark" href={url('')}>{SITE.name}</a>
+    <nav aria-label="Main">
+      {links.map((l) => (
+        <a href={url(l.href)} class:list={[{ picker: l.label === 'Races', wide: l.label === 'How it works' }]} aria-current={on(l.href) ? 'page' : undefined}>{l.label}{l.label === 'Races' && <svg class="caret" viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.5 6 6l4.5-4.5" /></svg>}</a>
+      ))}
+    </nav>
+    <button class="theme" type="button" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path class="sun" d="M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM12 1v3m0 16v3M1 12h3m16 0h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1m0-15.6-2.1 2.1M6.3 17.7l-2.1 2.1" /><path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" /></svg>
+    </button>
+  </header>
+  <div class="drawer" id="drawer">
+    <div class="wrap drawer-in">
+      <div class="drawer-years" role="group" aria-label="Season">
+        {years.map((y, i) => <button type="button" data-year={y} aria-pressed={i === 0 ? 'true' : 'false'}>{y}</button>)}
+      </div>
+      <ul class="drawer-tracks" aria-live="polite"></ul>
+      <p class="drawer-all"><a href={url('races/')}>All races, with results</a></p>
+    </div>
+  </div>
+  <div class="veil"></div>
+</site-bar>
+
+<script>
+  import '../scripts/bar';
+</script>
+
+<style is:global>
+  site-bar { display: block; position: sticky; top: 0; z-index: 10; background: var(--sheet); }
+  /* On a race page the race's own bar takes this place once you scroll. */
+  :root:has(race-bar) site-bar { position: relative; }
+  .bar { display: flex; align-items: center; gap: clamp(1rem, 4vw, 2.5rem); height: var(--bar); }
+  .mark { font: 800 2rem/1 var(--tight); text-decoration: none; }
+  .bar nav { display: flex; align-self: stretch; gap: clamp(1rem, 3vw, 2rem); }
+  .bar nav a { position: relative; display: flex; align-items: center; gap: 0.4rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .bar nav a::after { content: ''; position: absolute; inset: auto 0 0; height: 3px; background: var(--call); transform: scaleX(0); transform-origin: left; transition: transform var(--move) var(--ease); }
+  .bar nav a:is(:hover, [aria-current], [aria-expanded='true'])::after { transform: none; }
+  .bar nav a[aria-current]::after { view-transition-name: nav-line; }
+  /* One line at a time: while the drawer is open it belongs to Races. */
+  [data-open] .bar nav a[aria-current]:not([aria-expanded='true'], :hover)::after { transform: scaleX(0); }
+  .bar nav a:hover { color: inherit; }
+  .caret { width: 0.7rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--move) var(--ease); }
+  [aria-expanded='true'] .caret { transform: rotate(180deg); }
+  .theme { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-left: auto; margin-right: -0.6rem; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+  .theme svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .theme:hover { color: var(--call-ink); }
+  .moon { visibility: var(--moon); }
+  .sun { visibility: var(--sun); }
+
+  .drawer {
+    position: absolute; inset: 100% 0 auto; max-height: calc(100dvh - var(--bar)); overflow: auto; background: var(--sheet); border-bottom: 1px solid var(--rule);
+    visibility: hidden; clip-path: inset(0 0 100% 0); transition: clip-path var(--move) var(--ease), visibility 0s var(--move);
+  }
+  [data-open] > .drawer { visibility: visible; clip-path: inset(0); transition: clip-path var(--move) var(--ease); }
+  .veil { position: fixed; inset: var(--bar) 0 0; z-index: -1; background: rgb(0 0 0 / 60%); opacity: 0; pointer-events: none; transition: opacity var(--move); }
+  [data-open] > .veil { opacity: 1; pointer-events: auto; }
+  .drawer-in { display: grid; gap: var(--s2) var(--s4); padding-block: var(--s2) var(--s3); }
+  .drawer-years { display: flex; gap: var(--s2); }
+  .drawer-years button { min-height: 2.75rem; padding: 0; border: 0; background: none; color: var(--muted); font: 800 2rem/1 var(--tight); text-align: left; cursor: pointer; transition: color var(--quick); }
+  .drawer-years button:is(:hover, [aria-pressed='true']) { color: var(--ink); }
+  .drawer-tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: var(--s1); min-height: 20rem; align-content: start; }
+  .drawer-tracks a { display: grid; gap: 0.5rem; padding: 0.75rem 0.5rem 0.5rem; text-align: center; text-decoration: none; font-weight: 600; font-size: 0.9375rem; line-height: 1.2; }
+  .drawer-tracks .outline { width: 4.75rem; margin-inline: auto; --weight: 2.6; }
+  .drawer-tracks a:hover { color: inherit; background: var(--paper); }
+  .drawer-tracks a[aria-current] .line { stroke: var(--call-ink); }
+  .drawer-all { font-weight: 600; }
+  @media (min-width: 48rem) {
+    .drawer-in { grid-template-columns: 5rem minmax(0, 1fr); }
+    .drawer-years { flex-direction: column; gap: 0; grid-row: span 2; }
+  }
+  @media (max-width: 47.99rem) { .drawer-tracks { grid-template-columns: repeat(4, minmax(0, 1fr)); } .drawer-tracks a { padding-inline: 0; font-size: 0.8125rem; } .drawer-tracks .outline { width: 3.5rem; } }
+  @media (max-width: 27rem) { .bar .wide { display: none; } }
+</style>

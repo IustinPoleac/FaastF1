@@ -13,16 +13,29 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.data.processor import get_feature_columns
+from src.data.processor import FEATURE_FILL, get_feature_columns
 from src.models.pitstop import BINARY_MODEL_PATH, COMPOUND_NAMES, MULTI_MODEL_PATH
+
+SKIP_BINARY = pytest.mark.skipif(
+    not os.path.exists(BINARY_MODEL_PATH),
+    reason="Binary model artifact not found — run `python -m src.models.pitstop` to train.",
+)
+SKIP_MULTI = pytest.mark.skipif(
+    not os.path.exists(MULTI_MODEL_PATH),
+    reason="Multiclass model artifact not found — run `python -m src.models.pitstop` to train.",
+)
+
 
 # ---------------------------------------------------------------------------
 # Always-run: feature schema
 # ---------------------------------------------------------------------------
 
-def test_feature_column_count():
-    """The model expects exactly 24 engineered features."""
-    assert len(get_feature_columns()) == 24
+@SKIP_BINARY
+def test_model_was_trained_on_the_current_features():
+    """A model trained before a feature change must fail here, not in the app."""
+    from src.models.pitstop import load_binary
+
+    assert load_binary().feature_names_in_.tolist() == get_feature_columns()
 
 
 def test_feature_columns_are_unique():
@@ -39,47 +52,11 @@ def test_compound_names_coverage():
 # Model-dependent: load and predict
 # ---------------------------------------------------------------------------
 
-SKIP_BINARY = pytest.mark.skipif(
-    not os.path.exists(BINARY_MODEL_PATH),
-    reason="Binary model artifact not found — run `python src/models/pitstop.py` to train.",
-)
-SKIP_MULTI = pytest.mark.skipif(
-    not os.path.exists(MULTI_MODEL_PATH),
-    reason="Multiclass model artifact not found — run `python src/models/pitstop.py` to train.",
-)
-
-
 def _dummy_X(n_rows: int = 5) -> np.ndarray:
     """Realistic dummy feature matrix for smoke predictions."""
     rng = np.random.default_rng(seed=0)
-    cols = get_feature_columns()
-    data = {
-        "TyreAge": rng.integers(1, 30, n_rows).astype(float),
-        "Compound_SOFT": np.zeros(n_rows),
-        "Compound_MEDIUM": np.ones(n_rows),
-        "Compound_HARD": np.zeros(n_rows),
-        "LapTimeDelta": rng.uniform(-1.0, 2.0, n_rows),
-        "DegRate": rng.uniform(0.0, 0.3, n_rows),
-        "KF_DegRate": rng.uniform(0.0, 0.3, n_rows),
-        "KF_Residual": rng.uniform(-0.5, 0.5, n_rows),
-        "KF_DegCliff": np.zeros(n_rows),
-        "FuelLoad": rng.uniform(20.0, 110.0, n_rows),
-        "TrackTemp": rng.uniform(25.0, 55.0, n_rows),
-        "LapNumber": rng.integers(1, 60, n_rows).astype(float),
-        "Position": rng.integers(1, 20, n_rows).astype(float),
-        "CircuitDegMultiplier": np.ones(n_rows),
-        "SafetyCar": np.zeros(n_rows),
-        "VSC": np.zeros(n_rows),
-        "GapAhead": rng.uniform(0.5, 10.0, n_rows),
-        "GapBehind": rng.uniform(0.5, 10.0, n_rows),
-        "GapAheadKnown": np.ones(n_rows),
-        "GapBehindKnown": np.ones(n_rows),
-        "TeammateAge": rng.integers(0, 25, n_rows).astype(float),
-        "UndercutOpportunity": np.zeros(n_rows),
-        "StintPosition": rng.uniform(0.0, 1.0, n_rows),
-        "PaceNorm": rng.uniform(-2.0, 2.0, n_rows),
-    }
-    return pd.DataFrame(data)[cols].values
+    base = np.array(list(FEATURE_FILL.values()), dtype=float)
+    return base + rng.uniform(0, 1, (n_rows, len(base)))
 
 
 @SKIP_BINARY
@@ -229,8 +206,7 @@ def test_api_health(api_client):
 def test_api_predict_single(api_client):
     payload = {
         "TyreAge": 15,
-        "FuelLoad": 60.0,
-        "LapNumber": 30,
+        "LapsRemaining": 30, "LapNumber": 30,
         "Position": 5,
     }
     resp = api_client.post("/predict", json=payload)
@@ -243,8 +219,8 @@ def test_api_predict_single(api_client):
 
 def test_api_predict_batch(api_client):
     payload = [
-        {"TyreAge": 10, "FuelLoad": 80.0, "LapNumber": 20, "Position": 3},
-        {"TyreAge": 25, "FuelLoad": 40.0, "LapNumber": 45, "Position": 8},
+        {"TyreAge": 10, "FuelLoad": 80.0, "LapsRemaining": 30, "LapNumber": 20, "Position": 3},
+        {"TyreAge": 25, "FuelLoad": 40.0, "LapsRemaining": 30, "LapNumber": 45, "Position": 8},
     ]
     resp = api_client.post("/predict/batch", json=payload)
     assert resp.status_code == 200
@@ -264,7 +240,7 @@ def test_api_predict_no_models_returns_503():
     api_module._multi_model = None
 
     client = TestClient(api_module.app, raise_server_exceptions=False)
-    resp = client.post("/predict", json={"TyreAge": 10, "FuelLoad": 80.0, "LapNumber": 20, "Position": 3})
+    resp = client.post("/predict", json={"TyreAge": 10, "FuelLoad": 80.0, "LapsRemaining": 30, "LapNumber": 20, "Position": 3})
     assert resp.status_code == 503
 
     # Restore
@@ -273,7 +249,7 @@ def test_api_predict_no_models_returns_503():
 
 
 def test_api_batch_too_large(api_client):
-    payload = [{"TyreAge": i, "FuelLoad": 50.0, "LapNumber": 20, "Position": 5} for i in range(101)]
+    payload = [{"TyreAge": i, "FuelLoad": 50.0, "LapsRemaining": 30, "LapNumber": 20, "Position": 5} for i in range(101)]
     resp = api_client.post("/predict/batch", json=payload)
     assert resp.status_code == 400
 
@@ -283,8 +259,8 @@ def test_api_batch_too_large(api_client):
 # ---------------------------------------------------------------------------
 
 def test_api_predict_raw_binary(api_client):
-    rows = [{"TyreAge": 15, "FuelLoad": 60.0, "LapNumber": 30, "Position": 5},
-            {"TyreAge": 5, "FuelLoad": 95.0, "LapNumber": 8, "Position": 2}]
+    rows = [{"TyreAge": 15, "FuelLoad": 60.0, "LapsRemaining": 30, "LapNumber": 30, "Position": 5},
+            {"TyreAge": 5, "FuelLoad": 95.0, "LapsRemaining": 30, "LapNumber": 8, "Position": 2}]
     resp = api_client.post("/predict/raw", json={"mode": "binary", "alpha": 0.1, "rows": rows})
     assert resp.status_code == 200
     body = resp.json()
@@ -297,7 +273,7 @@ def test_api_predict_raw_binary(api_client):
 
 
 def test_api_predict_raw_multiclass(api_client):
-    rows = [{"TyreAge": 20, "FuelLoad": 40.0, "LapNumber": 45, "Position": 8}]
+    rows = [{"TyreAge": 20, "FuelLoad": 40.0, "LapsRemaining": 30, "LapNumber": 45, "Position": 8}]
     resp = api_client.post("/predict/raw", json={"mode": "multiclass", "rows": rows})
     assert resp.status_code == 200
     assert resp.json()["mode"] == "multi"
@@ -310,7 +286,7 @@ def test_api_predict_raw_empty(api_client):
 
 
 def test_api_predict_raw_too_large(api_client):
-    rows = [{"TyreAge": 1, "FuelLoad": 50.0, "LapNumber": 20, "Position": 5}] * 2001
+    rows = [{"TyreAge": 1, "FuelLoad": 50.0, "LapsRemaining": 30, "LapNumber": 20, "Position": 5}] * 2001
     resp = api_client.post("/predict/raw", json={"mode": "binary", "rows": rows})
     assert resp.status_code == 400
 

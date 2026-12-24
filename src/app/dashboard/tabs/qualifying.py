@@ -269,7 +269,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                             "The session may not be indexed yet — try again after the race weekend."
                         )
                 except Exception as exc:
-                    st.error(f"Failed to load qualifying: {exc}")
+                    safe_warn("Qualifying could not be loaded", exc)
         return
 
     quali_df = data.quali_df.copy()
@@ -302,6 +302,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         round(float(quali_df["Q3Seconds"].dropna().max() - quali_df["Q3Seconds"].dropna().min()), 3)
         if quali_df["Q3Seconds"].notna().any() else None
     )
+    q2_rule = int(season) <= 2021
     mandatory_stops = len(preview_df[preview_df["IsMandatoryStart"]]) if not preview_df.empty else 0
 
     kpi_row([
@@ -310,20 +311,22 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         dict(label="Q3 Field Range", value=f"{q3_range:.3f}s" if q3_range else "–",
              unit="spread", foot_left="fastest to slowest Q3",
              foot_right="tighter = more undercut risk"),
-        dict(label="Mandatory Starts", value=str(mandatory_stops), unit="drivers",
-             foot_left="Q2 compound rule", foot_right="P1–P10"),
+        dict(label="Mandatory Starts", value=str(mandatory_stops) if q2_rule else "None", unit="drivers",
+             foot_left="Q2 tyre rule" if q2_rule else "rule dropped after 2021",
+             foot_right="P1–P10" if q2_rule else "free tyre choice"),
         dict(label="Weekend Format",
              value="SPRINT" if is_sprint else "CONV.",
              unit="",
              tone="warn" if is_sprint else "default",
-             foot_left="sprint_qualifying" if is_sprint else "conventional",
+             foot_left="sprint weekend" if is_sprint else "conventional",
              foot_right="sprint data loaded" if (is_sprint and sprint_laps is not None) else ""),
     ])
 
     # ── Section 1: Grid map ──────────────────────────────────────────────────
     section_card_open(
-        "Starting Grid — Mandatory Compound Map",
-        "Color = Q2 compound (mandatory start for P1–10) · Strategy Est = 1/2-stop prediction",
+        "Qualifying Order",
+        ("Colour = Q2 tyre the top ten had to start on" if q2_rule else "Start tyre is a free choice since 2022")
+        + " · before grid penalties · Strategy Est = 1/2-stop estimate",
     )
     try:
         fig_grid = cached_figure(

@@ -1,0 +1,37 @@
+---
+import Base from '../layouts/Base.astro';
+import { model } from '../lib/data';
+import { percent } from '../lib/format';
+const terms: [string, string][] = [
+  ['Pit stop', `A stop in the pit lane to change all four tyres. The change takes two to three seconds, but driving through the pit lane makes the whole stop cost about ${model.pit_loss} seconds.`],
+  ['Pit chance', `The model's estimate that a car will stop within the next ${model.window} laps. From ${percent(model.threshold)} the site shows an alert.`],
+  ['Compound', 'The rubber mix. Soft (red) is the fastest and wears out first, hard (white) is the slowest and lasts longest, medium (yellow) sits between. Intermediate (green) and wet (blue) are for rain.'],
+  ['Two-compound rule', 'In a dry race every driver must use at least two different dry compounds, so everyone has to stop at least once.'],
+  ['Stint', 'The laps between two stops. A race with one stop has two stints.'],
+  ['Tyre age', 'Laps done on the current set. It can start above zero, because teams also race sets already used in qualifying.'],
+  ['Tyre wear', 'How much lap time a tyre loses as it gets older, in seconds per lap of age. At 0.10, a tyre that is ten laps old is about one second a lap slower than a new one.'],
+  ['Undercut', 'The car behind stops first and uses its fresh tyres to go faster, hoping to be in front once the car ahead has stopped too.'],
+  ['Overcut', 'The opposite: the car behind stays out longer, hoping to be faster on a clear track while the other car warms up its new tyres.'],
+  ['Safety car', 'A car sent out to slow the field after an accident. Everyone queues behind it, so a stop costs far less time than usual.'],
+  ['Virtual safety car', 'Everyone must slow to a set pace, but the gaps stay as they were. A stop is cheaper than normal, though not as cheap as under a safety car.'],
+  ['Overtake', 'One car going past another on the track. Places gained in the pits, on the opening lap or behind a safety car are not counted, nor is passing a car that has broken down.'],
+  ['Clean lap', 'A lap at racing speed from start to finish: no stop, no safety car, not the first lap.'],
+  ['Typical lap', 'The middle value of a driver\'s clean laps. Half were faster, half slower.'],
+  ['Gap ahead', 'Seconds to the car one place in front, measured as both cross the line.'],
+];
+---
+<Base title="Glossary" description="Pit stop and tyre words used on this site, explained in a sentence or two each.">
+  <div class="wrap page">
+    <h1>Glossary</h1>
+    <dl>{terms.map(([t, d]) => <div><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
+  </div>
+</Base>
+<style>
+  .page { padding-block: var(--s3) var(--s5); display: grid; gap: var(--s3); }
+  dl { margin: 0; background: var(--paper); padding-inline: var(--s3); }
+  dl div { display: grid; gap: 0 var(--s3); padding-block: 0.9rem; border-bottom: 1px solid var(--rule); }
+  dl div:last-child { border: 0; }
+  dt { font-weight: 700; }
+  dd { margin: 0; max-width: 66ch; }
+  @media (min-width: 48rem) { dl div { grid-template-columns: 14rem 1fr; } }
+</style>

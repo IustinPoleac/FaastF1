@@ -1,0 +1,9 @@
+---
+/** `trace` adds a second line that follows the reader down the page, with a dot at its head. */
+interface Props { path: string; label?: string; trace?: boolean }
+const { path, label, trace = false } = Astro.props;
+---
+<svg class="outline" viewBox="0 0 100 75" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : 'true'} data-trace={trace ? '' : undefined}>
+  <path class="line" pathLength="1" d={path} />
+  {trace && <><path class="trace" pathLength="1" d={path} /><circle class="car" r="3" /></>}
+</svg>

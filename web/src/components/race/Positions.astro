@@ -1,0 +1,15 @@
+---
+import type { Race } from '../../lib/types';
+interface Props { race: Race }
+const { race } = Astro.props;
+---
+<section id="positions">
+  <h2>Positions</h2>
+  <figure>
+    <figcaption>
+      <h3>Running order from the grid to the flag</h3>
+      <p>Select a line to follow that driver.{race.neutral > 0 && ' Yellow bands are laps under a safety car.'} Lines that end early are retirements.</p>
+    </figcaption>
+    <div class="panel"><div data-chart="positions" style={`min-height:${90 + race.drivers.length * 18}px`}></div></div>
+  </figure>
+</section>

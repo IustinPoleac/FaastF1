@@ -25,10 +25,5 @@ module.exports = defineConfig({
       testMatch: 'streamlit.spec.js',
       use: { ...devices['Desktop Chrome'] },
     },
-    {
-      name: 'dash-chromium',
-      testMatch: 'e2e.spec.js',
-      use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:8765' },
-    },
   ],
 });

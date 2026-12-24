@@ -1,0 +1,86 @@
+name: site
+
+# Publishes the public website (web/) to GitHub Pages.
+#   - on every push to main that touches it
+#   - every Monday: adds the races run since the last update, then publishes.
+#     The model is retrained before every race of the season on all races before it
+#   - by hand from the Actions tab
+#
+# One-time setup: repository Settings > Pages > Source: GitHub Actions.
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/site.yml"]
+  schedule:
+    - cron: "17 9 * * 1"
+  workflow_dispatch: {}
+
+concurrency:
+  group: site
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Restore downloaded races
+        uses: actions/cache@v4
+        with:
+          path: data/
+          key: races-${{ github.run_id }}
+          restore-keys: races-
+      - name: Add new races
+        run: python scripts/export_site.py --years "$(date +%Y)"
+      - name: Save them
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/public/data training
+          git diff --cached --quiet || (git commit -m "Update race data" && git push)
+
+  publish:
+    needs: refresh
+    # Still publish when there was nothing to refresh or the feed was down.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - id: pages
+        uses: actions/configure-pages@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+        env:
+          SITE_URL: ${{ steps.pages.outputs.origin }}
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web/dist
+      - id: deploy
+        uses: actions/deploy-pages@v4

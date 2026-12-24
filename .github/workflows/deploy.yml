@@ -21,6 +21,7 @@ on:
       - "api/Dockerfile"
       - "requirements.txt"
       - "api/requirements.txt"
+      - "artifacts/**"
       - "compose.yaml"
       - ".github/workflows/deploy.yml"
   workflow_dispatch: {}

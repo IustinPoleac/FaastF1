@@ -8,8 +8,6 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.config import PIT_DECISION_THRESHOLD
-from src.data.processor import _infer_is_pit
-from src.utils.helpers import ensure_lap_time_seconds
 from ..charts import build_pit_probability_bars, build_pit_window_heatmap, build_probability_river
 from ..components import (
     cached_figure, cached_value, empty_state, kpi_row, race_banner,
@@ -24,14 +22,9 @@ _SC_PIT_LOSS_S = 13.0
 
 
 def _actual_pit_laps(data: SessionData, driver: str) -> list[int]:
-    laps = data.laps[data.laps["Driver"] == driver].copy()
-    if laps.empty or "LapNumber" not in laps.columns:
-        return []
-    laps = laps.sort_values("LapNumber")
-    pit_col = next((c for c in ("PitInTime", "PitInTimeSeconds") if c in laps.columns), None)
-    is_pit = _infer_is_pit(laps, pit_col)
-    pit_laps = laps.loc[is_pit.astype(bool), "LapNumber"].dropna().astype(int)
-    return sorted([lap for lap in pit_laps.unique().tolist() if lap > 0])
+    laps = data.all_laps
+    stops = laps[(laps["Driver"] == driver) & (laps["PitStop"] == 1)]
+    return sorted(stops["LapNumber"].astype(int).tolist())
 
 
 def _empty_kpi_row(model_key: str, alpha: float) -> None:
@@ -43,81 +36,37 @@ def _empty_kpi_row(model_key: str, alpha: float) -> None:
     ])
 
 
-def _lap_view_at_or_before(laps: pd.DataFrame, sim_lap: int) -> pd.DataFrame:
-    if laps.empty or "LapNumber" not in laps.columns:
-        return pd.DataFrame()
-    v = laps[laps["LapNumber"] <= sim_lap].copy()
-    if v.empty:
-        return pd.DataFrame()
-    idx = v.groupby("Driver")["LapNumber"].idxmax()
-    return v.loc[idx].copy()
+def _pit_exit_projection(laps: pd.DataFrame, driver: str, sim_lap: int) -> dict | None:
+    """Where the driver would rejoin after stopping at the end of `sim_lap`.
 
-
-def _pit_exit_projection(laps: pd.DataFrame, driver: str, sim_lap: int, mode: str) -> dict | None:
-    if laps.empty or driver not in laps["Driver"].values:
+    Compares session clocks at the finish line of that lap, so only cars still
+    running on the lap are counted and nobody's dropped laps distort the order.
+    """
+    cur = laps[laps["LapNumber"] == sim_lap].dropna(subset=["TimeSeconds"])
+    if driver not in cur["Driver"].values:
         return None
-    laps = ensure_lap_time_seconds(laps.copy())
-    if "LapTimeSeconds" not in laps.columns:
-        return None
-    laps = laps.sort_values(["Driver", "LapNumber"]).copy()
-    # Drop laps with no lap time so they don't pull cumulative time toward zero.
-    # Previously these were `fillna(0)` which produced wrong gaps after pit/SC laps.
-    laps = laps.dropna(subset=["LapTimeSeconds"])
-    if laps.empty:
-        return None
-    laps["CumTime"] = laps.groupby("Driver")["LapTimeSeconds"].cumsum()
-
-    cur = _lap_view_at_or_before(laps, sim_lap)
-    if cur.empty or driver not in cur["Driver"].values:
-        return None
-
-    drv_row = cur[cur["Driver"] == driver].iloc[0]
+    me = cur[cur["Driver"] == driver].iloc[0]
     pit_loss = _BASE_PIT_LOSS_S
-    if mode == "dynamic":
-        sc = float(drv_row.get("SafetyCar", 0) or 0)
-        vsc = float(drv_row.get("VSC", 0) or 0)
-        if sc >= 1:
-            pit_loss = _SC_PIT_LOSS_S
-        elif vsc >= 1:
-            pit_loss = _VSC_PIT_LOSS_S
-        gap_ahead = float(drv_row.get("GapAhead", np.nan))
-        gap_behind = float(drv_row.get("GapBehind", np.nan))
-        if np.isfinite(gap_ahead) and abs(gap_ahead) < 1.5:
-            pit_loss += 1.4
-        if np.isfinite(gap_behind) and abs(gap_behind) < 1.5:
-            pit_loss += 0.9
+    if me["SafetyCar"] == 1:
+        pit_loss = _SC_PIT_LOSS_S
+    elif me["VSC"] == 1:
+        pit_loss = _VSC_PIT_LOSS_S
 
-    projected_time = float(drv_row["CumTime"]) + pit_loss
-    proj = cur[["Driver", "CumTime"]].copy()
-    proj.loc[proj["Driver"] == driver, "CumTime"] = projected_time
-    proj = proj.sort_values("CumTime").reset_index(drop=True)
-    proj["ProjectedPos"] = np.arange(1, len(proj) + 1)
-    row_idx = int(proj.index[proj["Driver"] == driver][0])
-
-    before_pos = int(drv_row["Position"]) if "Position" in drv_row and pd.notna(drv_row["Position"]) else None
-    projected_pos = int(proj.loc[row_idx, "ProjectedPos"])
-    ahead_driver = proj.loc[row_idx - 1, "Driver"] if row_idx > 0 else None
-    behind_driver = proj.loc[row_idx + 1, "Driver"] if row_idx < len(proj) - 1 else None
-    ahead_gap = (
-        float(projected_time - proj.loc[row_idx - 1, "CumTime"])
-        if row_idx > 0 else np.nan
-    )
-    behind_gap = (
-        float(proj.loc[row_idx + 1, "CumTime"] - projected_time)
-        if row_idx < len(proj) - 1 else np.nan
-    )
+    exit_time = float(me["TimeSeconds"]) + pit_loss
+    rivals = cur[cur["Driver"] != driver].sort_values("TimeSeconds")
+    ahead = rivals[rivals["TimeSeconds"] <= exit_time]
+    behind = rivals[rivals["TimeSeconds"] > exit_time]
+    ahead_gap = exit_time - float(ahead["TimeSeconds"].iloc[-1]) if len(ahead) else np.nan
     return {
-        "mode": mode,
-        "sim_lap": sim_lap,
         "pit_loss": pit_loss,
-        "before_pos": before_pos,
-        "projected_pos": projected_pos,
-        "field_size": len(proj),
-        "ahead_driver": ahead_driver,
+        "before_pos": int(me["Position"]) if pd.notna(me["Position"]) else None,
+        "projected_pos": len(ahead) + 1,
+        "field_size": len(cur),
+        "ahead_driver": ahead["Driver"].iloc[-1] if len(ahead) else None,
         "ahead_gap": ahead_gap,
-        "behind_driver": behind_driver,
-        "behind_gap": behind_gap,
-        "clean_air_delta": ahead_gap if np.isfinite(ahead_gap) else 0.0,
+        "behind_driver": behind["Driver"].iloc[0] if len(behind) else None,
+        "behind_gap": float(behind["TimeSeconds"].iloc[0]) - exit_time if len(behind) else np.nan,
+        "clean_air_delta": ahead_gap if len(ahead) else 0.0,
     }
 
 
@@ -126,7 +75,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     tab_intro(
         "When should this driver pit?",
         "The model scores every lap from 0–100%: how likely is a pit stop in the next 3 laps. "
-        "Above 75%, it recommends pitting now.",
+        f"On an average lap that is about 8%, so anything above {PIT_DECISION_THRESHOLD:.0%} is flagged.",
         "The heatmap below shows all drivers at once — darker red = higher pit urgency. "
         "Select one driver in the sidebar for a lap-by-lap breakdown.",
     )
@@ -160,7 +109,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             season = state.get("season")
             gp = state.get("gp")
             fig_heat = cached_value(
-                f"pit_window_heat_{season}_{gp}_{alpha}",
+                f"pit_window_heat_{season}_{gp}_{alpha}_{state.get('lap')}",
                 lambda: build_pit_window_heatmap(feat_view, alpha),
             )
             st.plotly_chart(fig_heat, use_container_width=True, config={"displayModeBar": False})
@@ -183,8 +132,8 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         )
         try:
             fig_river = cached_value(
-                f"pit_river_{season}_{gp}_{alpha}",
-                lambda: build_probability_river(feat_view, alpha),
+                f"pit_river_{season}_{gp}_{state.get('lap')}",
+                lambda: build_probability_river(feat_view, action_threshold),
             )
             st.plotly_chart(fig_river, use_container_width=True, config={"displayModeBar": False})
             st.caption(
@@ -203,13 +152,13 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         confidence = state.get("confidence")
         pit_key = (
             f"pitprob_v2_{season}_{gp}_{driver}_{model_key}"
-            f"_{action_threshold}_{confidence}"
+            f"_{action_threshold}_{confidence}_{state.get('lap')}"
         )
         fig, meta = cached_value(
             pit_key,
             lambda: build_pit_probability_bars(
                 feat_view, model_key, action_threshold,
-                actual_pit_laps=actual_pit_laps,
+                actual_pit_laps=actual_pit_laps, coverage=alpha,
             ),
         )
         prob_df   = meta.get("prob_df", pd.DataFrame())
@@ -260,14 +209,14 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             pit_eta_value = "–"
             window_text = "No clear window"
 
-        if last_p >= action_threshold and avg_conf >= 0.65:
-            decision_value = "PIT NOW"
+        if last_p >= action_threshold:
+            decision_value = "PIT WINDOW"
             decision_tone = "accent"
-            decision_rule = f"P(now) {last_p:.0%} >= {action_threshold:.0%}, conf high"
-        elif peak_p >= action_threshold:
+            decision_rule = f"{last_p:.0%} is above the {action_threshold:.0%} alert line"
+        elif last_p >= action_threshold / 2:
             decision_value = "WATCH"
             decision_tone = "default"
-            decision_rule = f"Window {window_text}, conf {avg_conf:.2f}"
+            decision_rule = f"{last_p:.0%}, alert line at {action_threshold:.0%}"
         else:
             decision_value = "STAY OUT"
             decision_tone = "default"
@@ -282,7 +231,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             dict(label="Decision", value=decision_value, unit="", tone=decision_tone, foot_left=decision_rule),
         ])
 
-        laps = data.laps.copy()
+        laps = data.all_laps
         drv_laps = laps[laps["Driver"] == driver].copy() if "Driver" in laps.columns else pd.DataFrame()
         max_lap = int(drv_laps["LapNumber"].max()) if not drv_laps.empty and "LapNumber" in drv_laps.columns else 0
         min_lap = int(drv_laps["LapNumber"].min()) if not drv_laps.empty and "LapNumber" in drv_laps.columns else 1
@@ -298,7 +247,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 value=int(np.clip(selected_lap if selected_lap > 0 else max_lap, min_lap, max_lap)),
                 key=sim_key,
             )
-            sim = _pit_exit_projection(laps, driver, sim_lap, mode="dynamic")
+            sim = _pit_exit_projection(laps, driver, sim_lap)
             if sim is None:
                 st.info("Not enough lap timing data to estimate pit exit position for this lap.")
             else:
@@ -343,8 +292,8 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         col_gauge, col_chart = st.columns([1, 3])
         with col_gauge:
             section_card_open("Current Lap Risk", f"{driver} · L{current_lap} · next 3 laps")
-            decision_color = COLORS["accent"] if decision_value == "PIT NOW" else COLORS["text"]
-            risk_zone = "HIGH" if last_p >= 0.45 else ("WATCH" if last_p >= 0.20 else "LOW")
+            decision_color = COLORS["accent"] if decision_value == "PIT WINDOW" else COLORS["text"]
+            risk_zone = "HIGH" if last_p >= action_threshold else ("WATCH" if last_p >= action_threshold / 2 else "LOW")
             trend_df = prob_df.tail(10).copy() if not prob_df.empty else pd.DataFrame()
             trend_fig = go.Figure()
             if not trend_df.empty:
@@ -405,4 +354,4 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
 
     except (KeyError, ValueError) as e:
         _empty_kpi_row(model_key, action_threshold)
-        st.warning("Model not available. Train with `python src/models/pitstop.py`")
+        safe_warn("This view could not be drawn", e)

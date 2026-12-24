@@ -1,0 +1,39 @@
+---
+import { tracks } from '../lib/data';
+import { count, longDate, place, url, verdict } from '../lib/format';
+import type { RaceSummary } from '../lib/types';
+import Outline from './Outline.astro';
+interface Props { races: RaceSummary[]; label: string; withYear?: boolean }
+const { races, label, withYear = false } = Astro.props;
+---
+<ul class="tiles" aria-label={label}>
+  {races.map((r) => {
+    const track = tracks.get(r.slug);
+    return (
+      <li><a href={url(`races/${r.slug}/`)} data-morph>
+        {track && <Outline path={track.path} />}
+        <strong>{place(r.event)}{withYear && ` ${r.year}`}</strong>
+        <span class="facts-line">{longDate(r.date).replace(/ \d{4}$/, '')}{r.winner && <>, won by {r.winner}</>}</span>
+        <span class="muted">{track?.passes != null && <>{count(track.passes, 'overtake')}<br /></>}{r.scored ? `${verdict(r)} stops flagged` : verdict(r)}</span>
+      </a></li>
+    );
+  })}
+</ul>
+<style is:global>
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 2px; }
+  .tiles a { display: grid; grid-template-rows: auto auto 1fr auto; gap: 0.35rem; height: 100%; padding: var(--s3) var(--s2) var(--s2); background: var(--paper); text-decoration: none; transition: background-color var(--quick); }
+  .tiles .outline { width: 62%; margin-bottom: var(--s2); --weight: 2.2; }
+  .tiles strong { font: 800 1.875rem/1 var(--tight); }
+  .tiles .facts-line { line-height: 1.35; }
+  .tiles .muted { font-size: 0.9375rem; line-height: 1.4; }
+  .tiles a:hover { background: var(--hover); color: inherit; }
+  /* Pointing at a race sends one lap round its track. */
+  .tiles a:is(:hover, :focus-visible) .line, .drawer a:is(:hover, :focus-visible) .line { stroke: var(--call-ink); animation: draw var(--slow) var(--ease); }
+  @media (max-width: 40rem) {
+    .tiles { grid-template-columns: 1fr 1fr; }
+    .tiles a { padding: var(--s2) 0.75rem 0.75rem; }
+    .tiles .outline { width: 78%; margin-bottom: var(--s1); --weight: 2.8; }
+    .tiles strong { font-size: 1.625rem; }
+    .tiles .facts-line { font-size: 0.9375rem; }
+  }
+</style>

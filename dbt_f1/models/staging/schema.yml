@@ -1,0 +1,39 @@
+version: 2
+
+models:
+  - name: stg_laps
+    description: "Cleaned, accurate lap records from FastF1. One row per driver per lap."
+    columns:
+      - name: lap_key
+        description: "Surrogate key: year_event_driver_lapnumber"
+        tests: [not_null, unique]
+      - name: year
+        tests: [not_null]
+      - name: event_name
+        tests: [not_null]
+      - name: driver
+        tests: [not_null]
+      - name: lap_number
+        tests: [not_null]
+      - name: lap_time_seconds
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 300
+      - name: compound
+        tests:
+          - accepted_values:
+              values: ['SOFT', 'MEDIUM', 'HARD', 'INTERMEDIATE', 'WET', 'UNKNOWN']
+
+  - name: stg_race_results
+    description: "Cleaned race results from Jolpica (Ergast-compatible). One row per driver per race."
+    columns:
+      - name: year
+        tests: [not_null]
+      - name: round_number
+        tests: [not_null]
+      - name: driver_code
+        tests: [not_null]
+      - name: finish_position
+        tests: [not_null]

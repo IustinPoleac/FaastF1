@@ -1,0 +1,30 @@
+---
+import Base from '../../layouts/Base.astro';
+import { seasons } from '../../lib/data';
+import { url } from '../../lib/format';
+---
+<Base title="Seasons" description="Formula 1 standings, results and teammate battles, season by season.">
+  <div class="wrap page">
+    <h1>Seasons</h1>
+    <div class="table-scroll">
+      <table>
+        <caption class="visually-hidden">Seasons</caption>
+        <thead><tr><th>Season</th><th class="num">Races</th><th>Drivers' title</th><th class="num">Points</th><th>Constructors' title</th></tr></thead>
+        <tbody>{seasons.map((s) => (
+          <tr>
+            <td><a href={url(`seasons/${s.year}/`)}>{s.year}</a></td>
+            <td class="num">{s.rounds.length}</td>
+            <td>{s.complete ? s.drivers[0].name : `${s.drivers[0].name} leads`}</td>
+            <td class="num">{s.drivers[0].points}</td>
+            <td>{s.complete ? s.teams[0].name : `${s.teams[0].name} lead`}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </div>
+</Base>
+<style>
+  .page { padding-block: var(--s3) var(--s5); display: grid; gap: var(--s3); }
+  td a { font: 800 2rem/1 var(--tight); }
+  td, th { white-space: nowrap; }
+</style>

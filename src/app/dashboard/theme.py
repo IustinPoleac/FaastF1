@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pandas as pd
 import plotly.graph_objects as go
 
 
@@ -62,18 +63,31 @@ def compound_pattern(compound: str) -> str:
     """Plotly pattern shape for a compound (solid '' fallback for unknowns)."""
     return COMPOUND_PATTERN.get(str(compound).upper(), "")
 
-# Approximate team colours for driver-strip on Gantt y-axis
-TEAM_COLORS: dict[str, str] = {
-    "VER": "#1E5BC6", "PER": "#1E5BC6", "TSU": "#1E5BC6", "LAW": "#1E5BC6",
-    "HAM": "#27F4D2", "RUS": "#27F4D2", "ANT": "#27F4D2",
-    "LEC": "#E80020", "SAI": "#E80020", "BEA": "#E80020",
-    "NOR": "#FF8000", "PIA": "#FF8000",
-    "ALO": "#229971", "STR": "#229971",
-    "GAS": "#0093CC", "DOO": "#0093CC", "OCO": "#0093CC", "COL": "#0093CC",
-    "ALB": "#64C4FF", "SAR": "#64C4FF",
-    "BOT": "#52E252", "ZHO": "#52E252", "HUL": "#52E252", "MAG": "#52E252",
-    "BOR": "#52E252", "HAD": "#1E5BC6",
-}
+# Matched against the team name in the race data, so a driver always gets the
+# colour of the team they drove for in THAT race. First match wins.
+_TEAM_COLORS: list[tuple[str, str]] = [
+    ("racing bulls", "#6C98FF"), ("alphatauri", "#5E8FAA"), ("rb f1", "#6C98FF"),
+    ("red bull", "#3671C6"), ("mercedes", "#27F4D2"), ("ferrari", "#E80020"),
+    ("mclaren", "#FF8000"), ("aston martin", "#229971"), ("alpine", "#00A1E8"),
+    ("williams", "#64C4FF"), ("haas", "#B6BABD"), ("sauber", "#52E252"),
+    ("alfa romeo", "#C92D4B"), ("audi", "#F50537"), ("cadillac", "#909090"),
+    ("renault", "#FFF500"), ("racing point", "#F596C8"),
+]
+
+
+def team_color(team: str) -> str:
+    name = str(team).lower()
+    if name == "rb":
+        return "#6C98FF"
+    return next((color for key, color in _TEAM_COLORS if key in name), COLORS["text_3"])
+
+
+def driver_colors(df: pd.DataFrame) -> dict[str, str]:
+    """{driver code: team colour} from a laps or results frame."""
+    col = next((c for c in ("Team", "TeamName", "Constructor") if c in df.columns), None)
+    if col is None or "Driver" not in df.columns:
+        return {}
+    return {d: team_color(t) for d, t in df.dropna(subset=[col]).groupby("Driver")[col].last().items()}
 
 
 def _root_block() -> str:
@@ -197,7 +211,13 @@ DISPLAY_NAMES: dict[str, str] = {
     "TyreAge":         "Tyre age (stint)",
     "TyreLife":        "Tyre life (set)",
     "LapTimeSeconds":  "Lap time",
-    "LapTimeDelta":    "Δ to personal best",
+    "LapTimeDelta":    "Pace lost this stint",
+    "LapsRemaining":   "Laps remaining",
+    "RaceProgress":    "Race progress",
+    "StopsMade":       "Stops already made",
+    "NeedsCompoundChange": "Still owes a compound change",
+    "FieldPitsLast3":  "Rivals pitting now",
+    "PositionsLostIfPit": "Places lost if pitting",
     "GapAhead":        "Gap ahead",
     "GapBehind":       "Gap behind",
     "TeammateAge":     "Teammate tyre age",
@@ -213,8 +233,42 @@ DISPLAY_NAMES: dict[str, str] = {
     "DegRate":         "Deg rate (OLS)",
     "Position":        "Position",
     "LapNumber":       "Lap",
-    "StintPosition":   "Stint position",
-    "PaceNorm":        "Pace (z-score)",
+    "StintPosition":   "Stint started at",
+    "PaceNorm":        "Pace vs field",
+    "PaceNormChange":  "Pace vs field, last 4 laps",
+    "OwnTrend":        "Own lap times, last 2 laps",
+    "Compound_INTERMEDIATE": "Compound: Intermediate",
+    "Compound_WET":    "Compound: Wet",
+    "PositionChange3": "Places won or lost, last 3 laps",
+    "GapAheadChange":  "Gap ahead, last 3 laps",
+    "NeutralLaps":     "Laps behind the safety car",
+    "SinceNeutral":    "Laps since the last safety car",
+    "NeutralPitShare": "Rivals who used this safety car",
+    "PitShareLastLap": "Rivals pitting this lap",
+    "AgeVsField":      "Tyre age vs field",
+    "StopsVsField":    "Stops vs field",
+    "MoreStopsShare":  "Rivals with more stops",
+    "AgeRankCompound": "Tyre age rank on this compound",
+    "SameCompoundShare": "Rivals on this compound",
+    "ExpectedAge":     "Age at which others changed",
+    "StopAgeGap":      "Age vs when others changed",
+    "StopsOffCompound": "Rivals who left this compound",
+    "RejoinGap":       "Clear road after a stop",
+    "AheadAge":        "Tyre age of the car ahead",
+    "AheadStops":      "Stops of the car ahead",
+    "AheadJustPitted": "Car ahead just stopped",
+    "BehindAge":       "Tyre age of the car behind",
+    "BehindStops":     "Stops of the car behind",
+    "BehindJustPitted": "Car behind just stopped",
+    "ThreatBehind":    "Fresh tyres close behind",
+    "TeamJustPitted":  "Teammate just stopped",
+    "TeamStopsDiff":   "Stops of the teammate",
+    "FieldSlow":       "Track slower than its best",
+    "FieldTrend3":     "Field pace, last 3 laps",
+    "WetShare":        "Rivals on wet tyres",
+    "WetShareChange3": "Rivals changing to wet tyres",
+    "SameTypeShare":   "Rivals on the same kind of tyre",
+    "OtherTypeGain":   "Slick or wet tyre faster",
 }
 
 

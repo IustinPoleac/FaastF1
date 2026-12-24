@@ -4,9 +4,8 @@
 #   app  — Streamlit dashboard (port 8000)
 #   api  — FastAPI model server (port 8001)
 #
-# The app and api services share model artifacts via a named volume so a
-# retrain (docker compose run --rm api python src/models/pitstop.py) updates
-# both services without rebuilding images.
+# Both services read the models from ./artifacts. Retrain on the host with
+# `python -m src.models.pitstop`, then `docker compose restart`.
 #
 # SECURITY: Both services are bound to 127.0.0.1 only. They have NO built-in
 # authentication. Never publish these ports to an untrusted network — put an
@@ -20,7 +19,8 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
-      - model_artifacts:/app/src/models
+      - ./artifacts:/app/artifacts:ro
+      - race_data:/app/data
     environment:
       # Tell the Streamlit app where the model API lives inside the compose network.
       - FAASTF1_API_URL=http://api:8001
@@ -35,9 +35,7 @@ services:
     ports:
       - "127.0.0.1:8001:8001"
     volumes:
-      # Mount model artifacts so `docker compose run --rm api python src/models/pitstop.py`
-      # writes new models and both containers see them after a restart.
-      - model_artifacts:/app/src/models
+      - ./artifacts:/app/artifacts:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
       interval: 10s
@@ -46,4 +44,4 @@ services:
       start_period: 15s
 
 volumes:
-  model_artifacts:
+  race_data:

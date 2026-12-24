@@ -1,0 +1,50 @@
+---
+import { lapTime, placing, signed, count } from '../../lib/format';
+import type { Race, RaceDetail } from '../../lib/types';
+import TyreSet from './TyreSet.astro';
+interface Props { race: Race; detail: RaceDetail }
+const { race, detail } = Astro.props;
+
+const leaders = Array.from({ length: race.laps }, (_, k) => race.drivers.find((d) => d.pos[k + 1 - d.lap[0]] === 1)?.code);
+const led = new Map<string, number>();
+leaders.forEach((c) => c && led.set(c, (led.get(c) ?? 0) + 1));
+const changes = leaders.filter((c, i) => i > 0 && c && leaders[i - 1] && c !== leaders[i - 1]).length;
+// Several cars with new tyres but no stop: they changed while the race was suspended.
+const suspended = race.tyreData && race.drivers.filter((d) => d.plan.length - 1 > d.stops.length).length >= 3;
+const names = new Map(race.drivers.map((d) => [d.code, d.name]));
+
+const facts: [string, string][] = [
+  ['Laps led', [...led].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${names.get(c)} ${n}`).join(', ')],
+  ['Lead changes', changes ? `${changes}, counted at the end of each lap` : 'None'],
+  ['Pit stops', `${race.stops}${race.perCar === null ? '' : `, ${race.perCar} for each car that finished`}`],
+  ['Safety car', race.laps <= 5 ? 'All laps' : race.neutral ? `${count(race.neutral, 'lap')}, virtual safety car included` : 'None'],
+];
+if (detail.best) facts.push(['Fastest lap', `${names.get(detail.best.code)}, ${lapTime(detail.best.time)} on lap ${detail.best.lap}`]);
+if (detail.temp) facts.push(['Track temperature', detail.temp[0] === detail.temp[1] ? `${detail.temp[0]} °C` : `${detail.temp[0]} to ${detail.temp[1]} °C`]);
+---
+<section id="result">
+  <h2>Result</h2>
+  <dl class="facts">{facts.map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+  <div class="table-scroll">
+    <table>
+      <caption class="visually-hidden">Classification with tyres used</caption>
+      <thead><tr><th class="num">Pos</th><th>Driver</th><th class="wide">Team</th><th class="num">Grid</th><th class="num">Places gained</th><th>Tyres and laps on each</th></tr></thead>
+      <tbody>
+        {race.drivers.map((d) => {
+          const ran = /^\d+$/.test(d.classified);
+          return (
+            <tr>
+              <td class="num">{placing(d.classified)}</td>
+              <td class="name"><span class="swatch" style={`--team:${d.color}`}></span>{d.name}</td>
+              <td class="wide">{d.team}</td>
+              <td class="num">{d.grid || 'Pit lane'}</td>
+              <td class="num">{ran && d.grid && d.finish ? signed(d.grid - d.finish) : ''}</td>
+              <td><TyreSet plan={d.plan} /></td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+  {suspended && <p class="muted">The race was stopped by a red flag. Teams may change tyres then, and those changes are not counted as pit stops.</p>}
+</section>

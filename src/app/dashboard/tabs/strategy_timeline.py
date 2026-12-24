@@ -13,7 +13,7 @@ from ._metrics import total_stints as _total_stints
 
 
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
-    laps     = data.laps
+    laps     = data.all_laps
     label_df = data.label_df
     total_pits = _total_pits(laps)
     sc_laps_n  = len(data.sc_laps)

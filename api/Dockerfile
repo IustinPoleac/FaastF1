@@ -29,8 +29,7 @@ USER appuser
 # Copy only what the API needs — avoids pulling in node_modules, playwright, etc.
 COPY --chown=appuser:appuser src/ ./src/
 COPY --chown=appuser:appuser api/ ./api/
-# Model artifacts live in src/models/; mount or copy them at deploy time.
-# In compose.yaml they are volume-mounted so a retrain doesn't require a rebuild.
+COPY --chown=appuser:appuser artifacts/ ./artifacts/
 
 EXPOSE 8001
 

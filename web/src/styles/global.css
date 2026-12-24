@@ -1,0 +1,244 @@
+@import '@fontsource-variable/sofia-sans';
+@import '@fontsource-variable/sofia-sans-extra-condensed';
+
+:root {
+  color-scheme: light dark;
+
+  /* Each colour is written once: light theme first, dark theme second. */
+  --sheet: light-dark(#e6ecf0, #0b0b0e);
+  --paper: light-dark(#ffffff, #16161b);
+  --hover: light-dark(#f3f6f8, #202027);
+  --ink: light-dark(#0e2236, #f7f7f9);
+  --on-ink: light-dark(#ffffff, #0b0b0e);
+  --muted: light-dark(#4c5e6d, #a6a6b1);
+  --rule: light-dark(#c2cdd6, #2c2c34);
+
+  /* The alert colour, blue by day and red at night: a fill for white text, and a version to draw with. */
+  --call: light-dark(#2a3fe0, #e10a17);
+  --call-ink: light-dark(#2a3fe0, #ff5054);
+  --call-soft: light-dark(#dfe3fb, #3f1117);
+
+  /* Overtakes on the track, from few to many. */
+  --few: light-dark(#c3cbf7, #55161a);
+  --some: light-dark(#5a6cea, #d3141c);
+  --many: light-dark(#1a2bb8, #ff8172);
+
+  --line: light-dark(#b4c0c9, #55555f);
+  --rival: light-dark(#b3500f, #ffb02e);
+  --board: light-dark(#15181a, #000000);
+  --board-rail: light-dark(#33393d, #2c2c34);
+  --flag: #ffdf3d;
+  --on-flag: #0e2236;
+
+  --soft: light-dark(#d2233c, #f5344a);
+  --medium: #edb200;
+  --hard: #ffffff;
+  --hard-bar: light-dark(#aab6bf, #e8e8ec);
+  --medium-line: light-dark(#b98900, #edb200);
+  --hard-line: light-dark(#7d8b96, #dcdce2);
+  --inter: light-dark(#2e9b4f, #3fbf62);
+  --wet: light-dark(#1f6fd1, #3d8bff);
+
+  --win: light-dark(#15181a, #f7f7f9);
+  --on-win: light-dark(#ffffff, #0b0b0e);
+  --podium: light-dark(#5a6b78, #8b8b96);
+  --on-podium: light-dark(#ffffff, #0b0b0e);
+  --points: light-dark(#d9e1e7, #2c2c34);
+
+  --body: 'Sofia Sans Variable', system-ui, sans-serif;
+  --tight: 'Sofia Sans Extra Condensed Variable', 'Arial Narrow', sans-serif;
+
+  /* One curve and three speeds for everything that moves. */
+  --ease: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --quick: 160ms;
+  --move: 400ms;
+  --slow: 1100ms;
+  --bar: 4rem;
+
+  --s1: 0.5rem;
+  --s2: 1rem;
+  --s3: 1.5rem;
+  --s4: 2.5rem;
+  --s5: 4rem;
+  --s6: 6rem;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+:root { --moon: visible; --sun: hidden; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { --moon: hidden; --sun: visible; --track: 0.375rem; } }
+:root[data-theme='dark'] { --moon: hidden; --sun: visible; --track: 0.375rem; }
+:root[data-theme='light'] { color-scheme: light; }
+:root[data-theme='dark'] { color-scheme: dark; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: calc(var(--bar) - 1rem); }
+body {
+  margin: 0;
+  background: var(--sheet);
+  color: var(--ink);
+  font: 400 1.0625rem/1.55 var(--body);
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, h3, p, table, figure, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+
+h1, h2 { font-family: var(--tight); font-weight: 800; line-height: 0.95; text-wrap: balance; }
+h1 { font-size: clamp(3rem, 8.5vw, 6.75rem); letter-spacing: -0.01em; }
+h2 { font-size: clamp(2.25rem, 5vw, 3.5rem); }
+h3 { font-size: 1.25rem; font-weight: 700; line-height: 1.3; }
+
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+a:hover { color: var(--call-ink); text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--call-ink); outline-offset: 2px; }
+
+main { overflow-x: clip; }
+.wrap { width: min(100% - 2 * clamp(1rem, 4vw, 2.5rem), 82rem); margin-inline: auto; }
+.prose { max-width: 66ch; }
+.prose > * + * { margin-top: var(--s2); }
+.prose h2 { margin-top: var(--s5); }
+.prose h2:first-child { margin-top: 0; }
+.lead { font-size: clamp(1.125rem, 2vw, 1.3125rem); line-height: 1.5; max-width: 58ch; }
+.muted { color: var(--muted); }
+.block { padding-block: var(--s5); }
+.visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+
+/* A circuit as a line. Here and not in Outline.astro, because the drawer in the header draws them on every page. */
+.outline { display: block; width: 100%; aspect-ratio: 4 / 3; fill: none; stroke: var(--ink); stroke-width: var(--weight, 2); stroke-linejoin: round; overflow: visible; }
+.outline .trace { stroke: var(--call); stroke-dasharray: 1 1; stroke-dashoffset: calc(1 - var(--lap, 0)); }
+.outline .car { fill: var(--call); stroke: var(--sheet); stroke-width: 1; opacity: 0; transition: opacity var(--quick); }
+:root[data-rolling] .outline .car { opacity: 1; }
+
+/* Season switch, on the race list and the season pages. */
+.years { display: flex; flex-wrap: wrap; gap: 0 clamp(1rem, 4vw, var(--s3)); font: 800 clamp(1.625rem, 6.5vw, 2rem)/1 var(--tight); }
+.years a { position: relative; padding-block: 0.5rem; text-decoration: none; }
+.years a::after { content: ''; position: absolute; inset: auto 0 0; height: 3px; background: var(--call); transform: scaleX(0); transform-origin: left; transition: transform var(--move) var(--ease); }
+.years a:is(:hover, [aria-current])::after { transform: none; }
+.years [aria-current]::after { view-transition-name: year-line; }
+.years a:hover { color: inherit; }
+
+.table-scroll { overflow-x: auto; background: var(--paper); }
+table { width: 100%; border-collapse: collapse; }
+caption { text-align: left; padding-bottom: var(--s1); }
+th, td { padding: 0.6rem 0.9rem; text-align: left; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
+th { font-weight: 600; color: var(--muted); font-size: 0.9375rem; }
+td.num, th.num { text-align: right; }
+tbody tr:last-child > * { border-bottom: 0; }
+
+.swatch { display: inline-block; width: 0.3rem; height: 1em; margin-right: 0.55rem; vertical-align: -0.12em; background: var(--team); }
+
+/* Tyre marks carry a letter as well as a colour, like the sidewall itself. */
+.tyre {
+  display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; flex: none;
+  border-radius: 50%; border: 0.25rem solid var(--c, var(--muted)); background: var(--board); color: #fff;
+  font: 800 0.8125rem/1 var(--tight);
+}
+.tyre[data-t='S'] { --c: var(--soft); }
+.tyre[data-t='M'] { --c: var(--medium); }
+.tyre[data-t='H'] { --c: var(--hard); box-shadow: 0 0 0 1px var(--muted); }
+.tyre[data-t='I'] { --c: var(--inter); }
+.tyre[data-t='W'] { --c: var(--wet); }
+
+.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 2.75rem;
+  padding: 0 1.25rem; border: 0; background: var(--ink); color: var(--on-ink);
+  font: 700 1.0625rem/1 var(--body); text-decoration: none; cursor: pointer;
+}
+.button:hover { background: var(--call); color: #fff; }
+
+select {
+  min-height: 2.75rem; max-width: 100%; padding: 0 0.75rem; border: 1px solid var(--muted); border-radius: 0;
+  background: var(--paper); color: inherit; font: 600 1.0625rem/1 var(--body);
+}
+
+/* Charts */
+.panel { background: var(--paper); padding: var(--s2); min-width: 0; }
+.plot { min-height: 16rem; }
+.plot.tall { min-height: 20rem; }
+.plot svg { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
+.plot text { font: 500 14px var(--body); fill: var(--muted); }
+.plot .end { fill: var(--ink); font: 700 14px var(--tight); }
+.plot .strong { font-weight: 900; font-size: 17px; }
+.plot .grid { stroke: var(--rule); stroke-width: 1; }
+.plot .zero { stroke: var(--muted); stroke-width: 1.5; }
+.plot .mark { stroke-width: 2; opacity: 0.55; }
+.plot .shade, .heat .sc { fill: var(--flag); }
+.plot .shade { fill: light-dark(rgb(255 223 61 / 45%), rgb(255 223 61 / 22%)); }
+.plot .near { pointer-events: none; }
+.plot .dot { fill: var(--ink); stroke: var(--paper); stroke-width: 2; }
+.tip {
+  position: fixed; left: 0; top: 0; z-index: 20; max-width: 20rem; padding: 0.45rem 0.7rem; pointer-events: none;
+  border: 1px solid var(--board-rail); background: var(--board); color: #fff; font-size: 0.9375rem; font-weight: 600; line-height: 1.35;
+}
+
+[data-chart] { min-height: calc(var(--rows, 0) * 1.375rem); }
+:is(race-lab[data-ready], season-points) [data-chart] { clip-path: inset(-3rem -1rem -3rem -1rem); transition: clip-path var(--slow) var(--ease); }
+:is(race-lab[data-ready], season-points) [data-chart]:not([data-seen]) { clip-path: inset(-3rem 100% -3rem -1rem); }
+.heat-row {
+  display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); align-items: center; width: 100%; height: 1.375rem;
+  padding: 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: left;
+}
+button.heat-row { cursor: pointer; }
+button.heat-row:hover { background: var(--hover); }
+button.heat-row[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--ink); position: relative; height: 1.875rem; }
+.heat-code { font: 800 1.0625rem/1 var(--tight); padding-left: 0.4rem; }
+.heat svg { display: block; width: 100%; height: calc(100% - 2px); }
+.stop { fill: var(--ink); background: var(--ink); }
+.mark:is(.stop, .c5) { display: inline-block; width: 0.8rem; height: 0.8rem; vertical-align: -0.05em; }
+.heat .neutral { height: 0.9rem; }
+.heat .neutral .heat-code { font-size: 0.875rem; }
+.heat-axis { height: 1.75rem; color: var(--muted); font-size: 0.9375rem; }
+.heat-axis .heat-code { font: inherit; }
+.heat-ticks { position: relative; height: 1.4rem; }
+.heat-ticks span { position: absolute; transform: translateX(-50%); }
+
+.c1 { --step: light-dark(#eef0fd, #1d1d23); }
+.c2 { --step: light-dark(#d5daf9, #3b181d); }
+.c3 { --step: light-dark(#adb6f3, #6d1a20); }
+.c4 { --step: light-dark(#7c8aec, #ab1820); }
+.c5 { --step: light-dark(#2a3fe0, #ff3b3f); }
+:is(.c1, .c2, .c3, .c4, .c5, .p1, .p2, .p3, .p4, .p5, .p6, .p7) { fill: var(--step); background: var(--step); }
+.p1 { --step: light-dark(#0b6470, #c77dff); }
+.p2 { --step: light-dark(#4a98a2, #8a4bcb); }
+.p3 { --step: light-dark(#a5cdd1, #4d3470); }
+.p4 { --step: light-dark(#e1e7eb, #2a2a31); }
+.p5 { --step: light-dark(#f3cba9, #594a22); }
+.p6 { --step: light-dark(#dc8a4a, #ab8322); }
+.p7 { --step: light-dark(#a8480c, #ffcf40); }
+.key { display: flex; flex-wrap: wrap; gap: 0.35rem 1.1rem; color: var(--muted); font-size: 0.9375rem; }
+.key li { display: flex; align-items: center; gap: 0.45rem; }
+.key i { width: 1.1rem; height: 1.1rem; }
+
+/* Moving between pages: the header stays, the track you picked grows into place, the rest gives way. */
+site-bar { view-transition-name: bar; }
+@keyframes draw { from { stroke-dasharray: 1 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1 1; stroke-dashoffset: 0; } }
+@keyframes leave { to { opacity: 0; } }
+@keyframes arrive { from { opacity: 0; transform: translateY(0.75rem); } }
+@keyframes leave-left { to { opacity: 0; transform: translateX(-5rem); } }
+@keyframes leave-right { to { opacity: 0; transform: translateX(5rem); } }
+@keyframes from-right { from { opacity: 0; transform: translateX(5rem); } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-5rem); } }
+.map .line { animation: draw var(--slow) var(--ease); }
+:root[data-morph] .map .line { animation: none; }
+/* Behind both pages while they swap, so nothing light shines through. */
+::view-transition { background: var(--sheet); }
+::view-transition-group(*) { animation-duration: 480ms; animation-timing-function: cubic-bezier(0.22, 0.8, 0.24, 1); }
+::view-transition-old(root) { animation: leave 160ms ease-in both; }
+::view-transition-new(root) { animation: arrive 400ms cubic-bezier(0.22, 0.8, 0.24, 1) 80ms both; }
+:root[data-go='next']::view-transition-old(root) { animation-name: leave-left; }
+:root[data-go='next']::view-transition-new(root) { animation-name: from-right; }
+:root[data-go='prev']::view-transition-old(root) { animation-name: leave-right; }
+:root[data-go='prev']::view-transition-new(root) { animation-name: from-left; }
+::view-transition-group(track) { z-index: 2; }
+::view-transition-old(track):not(:only-child) { display: none; }
+::view-transition-new(track):not(:only-child) { animation: none; }
+:root[data-go='theme']::view-transition-old(*) { animation: leave 300ms both; }
+:root[data-go='theme']::view-transition-new(*) { animation: arrive-still 300ms both; }
+@keyframes arrive-still { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}

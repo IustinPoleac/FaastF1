@@ -1,166 +1,144 @@
-"""
-Pit stop prediction models — Stage 1: XGBoost.
+"""Pit-stop prediction models (XGBoost).
 
-Supports two modes:
-  - binary:     WillPitInN (0/1) — will driver pit in next 3 laps?
-  - multiclass: NextCompound (0=no pit, 1=SOFT, 2=MEDIUM, 3=HARD) — compound recommendation
+Two models answer two questions:
+  - pit model:      will this driver stop within the next PIT_WINDOW laps?
+  - compound model: if they stop, which dry tyre do they take?
+
+``load_multiclass()`` combines them into four probabilities that always add up
+(no pit, SOFT, MEDIUM, HARD), so the tyre view can never contradict the pit view.
+
+The pit model learns from dry and wet races together. The compound model is for
+dry races only: in the rain its choice was worse than always guessing
+intermediates, so the interface shows no tyre there.
+
+The models learn what teams DID, not what would have been fastest.
+
+Train:    python -m src.models.pitstop
+Artifacts go to ``artifacts/`` (override with FAASTF1_MODEL_DIR).
 """
 
+from __future__ import annotations
+
+import json
 import logging
 import os
+import sys
 
-import joblib
 import numpy as np
 import pandas as pd
 import xgboost as xgb
-# NOTE: `shap` is imported lazily inside get_shap_values(), not at module level.
-# It is a heavy, explainability-only dependency absent from requirements-test.txt,
-# so a top-level import would break the lean CI test job (and the model API) at
-# import time even though neither trains, loads, nor predicts with SHAP.
 
 log = logging.getLogger(__name__)
-from sklearn.metrics import (
-    classification_report,
-    f1_score,
-    accuracy_score,
-)
-from sklearn.preprocessing import StandardScaler
 
-_HERE = os.path.dirname(__file__)
-# Native XGBoost JSON is the canonical, safe-to-load format (no pickle/code-exec
-# on load). The legacy .pkl paths are kept only as a read fallback so existing
-# deployments keep working until they run `migrate_pickles_to_json()`.
-BINARY_MODEL_PATH      = os.path.join(_HERE, "xgb_binary.json")
-MULTI_MODEL_PATH       = os.path.join(_HERE, "xgb_multiclass.json")
-BINARY_MODEL_PKL_PATH  = os.path.join(_HERE, "xgb_binary.pkl")
-MULTI_MODEL_PKL_PATH   = os.path.join(_HERE, "xgb_multiclass.pkl")
-# Separate files so calibrating one model never overwrites the other's scores.
-CONFORMAL_BINARY_PATH = os.path.join(os.path.dirname(__file__), "conformal_binary.npy")
-CONFORMAL_MULTI_PATH  = os.path.join(os.path.dirname(__file__), "conformal_multi.npy")
+_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+# Kept outside src/ so a Docker volume with model files never hides the code.
+MODEL_DIR = os.environ.get("FAASTF1_MODEL_DIR", os.path.join(_ROOT, "artifacts"))
+BINARY_MODEL_PATH = os.path.join(MODEL_DIR, "xgb_pit.json")
+MULTI_MODEL_PATH = os.path.join(MODEL_DIR, "xgb_compound.json")
+CONFORMAL_PATH = os.path.join(MODEL_DIR, "conformal.json")
+METRICS_PATH = os.path.join(MODEL_DIR, "metrics.json")
 
 COMPOUND_NAMES = {0: "No pit", 1: "SOFT", 2: "MEDIUM", 3: "HARD"}
+
+_PARAMS = dict(
+    n_estimators=400, max_depth=5, learning_rate=0.03, subsample=0.8,
+    colsample_bytree=0.3, min_child_weight=20, reg_lambda=5, random_state=42,
+)
 
 
 # ---------------------------------------------------------------------------
 # Training
 # ---------------------------------------------------------------------------
 
-def train_binary(
-    X_train: np.ndarray,
-    y_train: np.ndarray,
-    feature_names: list[str],
-) -> xgb.XGBClassifier:
-    """Train binary pit/no-pit classifier."""
-    pos = y_train.sum()
-    neg = len(y_train) - pos
-    scale_pos_weight = neg / pos if pos > 0 else 1.0
+def train_binary(X: np.ndarray, y: np.ndarray, feature_names: list[str]) -> xgb.XGBClassifier:
+    """Fit the pit model.
 
-    model = xgb.XGBClassifier(
-        n_estimators=400,
-        max_depth=6,
-        learning_rate=0.05,
-        subsample=0.8,
-        colsample_bytree=0.8,
-        scale_pos_weight=scale_pos_weight,
-        eval_metric="logloss",
-        random_state=42,
-    )
-    X_df = pd.DataFrame(X_train, columns=feature_names)
-    model.fit(X_df, y_train, verbose=False)
-    return model
-
-
-def train_multiclass(
-    X_train: np.ndarray,
-    y_train: np.ndarray,
-    feature_names: list[str],
-    n_classes: int = 4,
-) -> xgb.XGBClassifier:
-    """Train compound recommendation classifier.
-
-    Classes: 0=no pit, 1=SOFT, 2=MEDIUM, 3=HARD
+    No class re-weighting: it inflates every probability, and the interface
+    shows these numbers to people as "chance of a stop".
     """
-    model = xgb.XGBClassifier(
-        objective="multi:softprob",
-        num_class=n_classes,
-        n_estimators=400,
-        max_depth=6,
-        learning_rate=0.05,
-        subsample=0.8,
-        colsample_bytree=0.8,
-        eval_metric="mlogloss",
-        random_state=42,
-    )
-    X_df = pd.DataFrame(X_train, columns=feature_names)
-    model.fit(X_df, y_train, verbose=False)
-    return model
+    model = xgb.XGBClassifier(eval_metric="logloss", **_PARAMS)
+    return model.fit(pd.DataFrame(X, columns=feature_names), y, verbose=False)
+
+
+def train_compound(X: np.ndarray, y: np.ndarray, feature_names: list[str]) -> xgb.XGBClassifier:
+    """Fit the compound model on laps that precede a stop (y in 1..3)."""
+    params = {**_PARAMS, "max_depth": 3, "n_estimators": 200}
+    model = xgb.XGBClassifier(objective="multi:softprob", eval_metric="mlogloss", **params)
+    return model.fit(pd.DataFrame(X, columns=feature_names), np.asarray(y) - 1, verbose=False)
+
+
+class StrategyModel:
+    """Pit model and compound model combined into [no pit, SOFT, MEDIUM, HARD]."""
+
+    def __init__(self, pit: xgb.XGBClassifier, compound: xgb.XGBClassifier) -> None:
+        self.pit = pit
+        self.compound = compound
+        self.feature_names_in_ = pit.feature_names_in_
+
+    def predict_proba(self, X) -> np.ndarray:
+        p = self.pit.predict_proba(X)
+        return np.hstack([p[:, :1], p[:, 1:2] * self.compound.predict_proba(X)])
+
+    def predict(self, X) -> np.ndarray:
+        return self.predict_proba(X).argmax(axis=1)
 
 
 # ---------------------------------------------------------------------------
-# Conformal prediction (split conformal, classification)
+# Conformal prediction sets
 # ---------------------------------------------------------------------------
 
-def calibrate_conformal(
-    model: xgb.XGBClassifier,
-    X_cal: np.ndarray,
-    y_cal: np.ndarray,
-    mode: str = "binary",
-) -> np.ndarray:
+def conformal_scores(model, X: np.ndarray, y: np.ndarray) -> dict[str, list[float]]:
+    """Sorted nonconformity scores (1 - P(true class)) for each class.
+
+    Kept per class on purpose. Pooled over all laps, a 90% guarantee is met by
+    always answering "no stop", because that is true for about 92% of laps.
+    Per class, 90% of real stops and 90% of real non-stops must be covered.
+    The calibration laps must come from races the model was not fitted on.
     """
-    Compute nonconformity scores on a calibration set.
-    Score = 1 - P(true class).  Lower = more conforming.
-    """
-    probs = model.predict_proba(X_cal)
-    scores = 1.0 - probs[np.arange(len(y_cal)), y_cal.astype(int)]
-    path = CONFORMAL_BINARY_PATH if mode == "binary" else CONFORMAL_MULTI_PATH
-    np.save(path, scores)
-    return scores
+    probs = model.predict_proba(X)
+    y = np.asarray(y).astype(int)
+    return {
+        str(k): np.sort(1.0 - probs[y == k, k]).round(5).tolist()
+        for k in range(probs.shape[1])
+    }
+
+
+def _load_scores(mode: str) -> dict[str, list[float]]:
+    if not os.path.exists(CONFORMAL_PATH):
+        return {}
+    with open(CONFORMAL_PATH, encoding="utf-8") as fh:
+        return json.load(fh).get(mode, {})
+
+
+def _quantile(scores: list[float], alpha: float) -> float:
+    """Finite-sample conformal quantile; 1.0 (always include) if too few scores."""
+    n = len(scores)
+    rank = int(np.ceil((n + 1) * (1.0 - alpha)))
+    return 1.0 if n == 0 or rank > n else float(scores[max(rank, 1) - 1])
 
 
 def predict_with_uncertainty(
-    model: xgb.XGBClassifier,
-    X: np.ndarray,
-    alpha: float = 0.10,
-    mode: str = "binary",
+    model, X: np.ndarray, alpha: float = 0.10, mode: str = "binary",
+    scores: dict[str, list[float]] | None = None,
 ) -> dict:
+    """Probabilities plus the set of outcomes still plausible at 1-alpha.
+
+    Returns probs (N, classes), pred_class, pred_set (list of class lists),
+    confidence (margin between the two likeliest classes) and threshold (the
+    score cut-off for the pit class, or the widest cut-off for compounds).
     """
-    Return predictions + conformal prediction sets at (1-alpha) coverage.
-
-    Returns:
-        probs         - class probabilities, shape (N, n_classes)
-        pred_class    - argmax class
-        pred_set      - list of sets of plausible classes per sample
-        confidence    - 1 - entropy(probs) normalized, shape (N,)
-        threshold     - conformal threshold used
-    """
-    probs = model.predict_proba(X)
-    pred_class = np.argmax(probs, axis=1)
-
-    # Load calibration scores for the correct mode (binary vs multiclass are separate files).
-    threshold = 0.5  # fallback
-    conformal_path = CONFORMAL_BINARY_PATH if mode == "binary" else CONFORMAL_MULTI_PATH
-    if os.path.exists(conformal_path):
-        cal_scores = np.load(conformal_path)
-        threshold = float(np.quantile(cal_scores, 1.0 - alpha))
-
-    # Prediction set: include all classes where p(class) >= 1 - threshold
-    pred_sets = []
-    for prob_row in probs:
-        pred_sets.append([i for i, p in enumerate(prob_row) if p >= 1.0 - threshold])
-
-    # Confidence: margin between top-1 and top-2 probability
-    sorted_probs = np.sort(probs, axis=1)[:, ::-1]
-    if probs.shape[1] >= 2:
-        confidence = sorted_probs[:, 0] - sorted_probs[:, 1]
-    else:
-        confidence = sorted_probs[:, 0]
-
+    probs = np.asarray(model.predict_proba(X), dtype=float)
+    mode = "binary" if mode == "binary" else "multi"
+    scores = _load_scores(mode) if scores is None else scores
+    cut = np.array([_quantile(scores.get(str(k), []), alpha) for k in range(probs.shape[1])])
+    keep = (1.0 - probs) <= cut + 1e-9
+    top = np.sort(probs, axis=1)[:, ::-1]
     return {
         "probs": probs,
-        "pred_class": pred_class,
-        "pred_set": pred_sets,
-        "confidence": confidence,
-        "threshold": threshold,
+        "pred_class": probs.argmax(axis=1),
+        "pred_set": [np.flatnonzero(row).tolist() for row in keep],
+        "confidence": top[:, 0] - top[:, 1],
+        "threshold": float(cut[1] if mode == "binary" else cut.max()),
     }
 
 
@@ -168,158 +146,202 @@ def predict_with_uncertainty(
 # Evaluation
 # ---------------------------------------------------------------------------
 
-def evaluate_binary(model: xgb.XGBClassifier, X_test: np.ndarray, y_test: np.ndarray) -> dict:
-    y_pred = model.predict(X_test)
-    y_prob = model.predict_proba(X_test)[:, 1]
-    f1 = f1_score(y_test, y_pred)
-    print(classification_report(y_test, y_pred))
-    return {"f1": f1, "y_prob": y_prob, "y_pred": y_pred}
+def evaluate_binary(y: np.ndarray, p: np.ndarray, threshold: float) -> dict:
+    from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
+
+    alert = p >= threshold
+    tp = int((alert & (y == 1)).sum())
+    return {
+        "laps": int(len(y)),
+        "base_rate": float(y.mean()),
+        "auc": float(roc_auc_score(y, p)),
+        "average_precision": float(average_precision_score(y, p)),
+        "brier": float(brier_score_loss(y, p)),
+        "brier_baseline": float(y.mean() * (1 - y.mean())),
+        "threshold": float(threshold),
+        "precision": tp / max(int(alert.sum()), 1),
+        "recall": tp / max(int((y == 1).sum()), 1),
+    }
 
 
-def evaluate_multiclass(model: xgb.XGBClassifier, X_test: np.ndarray, y_test: np.ndarray) -> dict:
-    y_pred = model.predict(X_test)
-    acc = accuracy_score(y_test, y_pred)
-    f1_macro = f1_score(y_test, y_pred, average="macro", zero_division=0)
-    present = sorted(set(y_test.tolist()) | set(y_pred.tolist()))
-    names = [COMPOUND_NAMES.get(int(i), str(i)) for i in present]
-    print(classification_report(y_test, y_pred, labels=present, target_names=names, zero_division=0))
-    return {"accuracy": acc, "f1_macro": f1_macro, "y_pred": y_pred}
+def stop_recall(df: pd.DataFrame, p: np.ndarray, threshold: float) -> tuple[int, int]:
+    """(stops with at least one alert in the window before them, all stops)."""
+    due = df.assign(alert=p >= threshold)
+    due = due[due["WillPitInN"] == 1]
+    stop_lap = due["LapNumber"] + due["LapsUntilPit"]
+    hit = due.groupby([due["Year"], due["EventName"], due["Driver"], stop_lap])["alert"].any()
+    return int(hit.sum()), int(len(hit))
+
+
+def reliability(y: np.ndarray, p: np.ndarray, edges=(0, .05, .1, .2, .3, .4, .5, .6, 1.0)) -> list[dict]:
+    """Predicted against observed stop rate, to check the percentages mean what they say."""
+    out = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = (p >= lo) & ((p < hi) | (hi == 1.0))
+        if m.sum() >= 30:
+            out.append({"predicted": float(p[m].mean()), "observed": float(y[m].mean()), "laps": int(m.sum())})
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Fit on a set of seasons
+# ---------------------------------------------------------------------------
+
+def fit_pair(df: pd.DataFrame) -> StrategyModel:
+    """Both models, fitted on every usable lap of `df`."""
+    from src.data.processor import get_feature_columns, modelling_rows, prepare_X_y
+
+    df = modelling_rows(df)
+    X, y, cols = prepare_X_y(df)
+    choice = df["NextCompound"].to_numpy()
+    dry_stop = (choice > 0) & ~_wet(df)
+    model = StrategyModel(train_binary(X, y, cols), train_compound(X[dry_stop], choice[dry_stop], cols))
+    assert model.feature_names_in_.tolist() == get_feature_columns()
+    return model
+
+
+def _wet(df: pd.DataFrame) -> np.ndarray:
+    return df["WetRace"].to_numpy(bool) if "WetRace" in df else np.zeros(len(df), bool)
+
+
+def calibration_scores(df: pd.DataFrame) -> dict:
+    """Scores for the prediction sets, from laps the scoring model had not seen.
+
+    Every season after the first is scored by a model of the seasons before it, exactly how the
+    models are used. Holding out random races instead kept a fifth of the data from training.
+    """
+    from src.data.processor import modelling_rows, prepare_X_y
+
+    parts: dict[str, dict[str, list]] = {"binary": {}, "multi": {}}
+    for year in sorted(df["Year"].unique())[1:]:
+        model = fit_pair(df[df["Year"] < year])
+        new = modelling_rows(df[df["Year"] == year])
+        X, y, _ = prepare_X_y(new)
+        choice = new["NextCompound"].to_numpy()
+        known = ~_wet(new) & ~((y == 1) & (choice == 0))
+        for mode, found in (("binary", conformal_scores(model.pit, X, y)),
+                            ("multi", conformal_scores(model, X[known], choice[known]))):
+            for k, v in found.items():
+                parts[mode].setdefault(k, []).extend(v)
+    return {mode: {k: sorted(v) for k, v in found.items()} for mode, found in parts.items()}
+
+
+def fit_models(df: pd.DataFrame) -> tuple[StrategyModel, dict]:
+    """Both models on all of `df`, and the scores for their prediction sets."""
+    return fit_pair(df), calibration_scores(df)
 
 
 # ---------------------------------------------------------------------------
 # Persistence
 # ---------------------------------------------------------------------------
 
-def save_binary(model: xgb.XGBClassifier) -> None:
-    model.save_model(BINARY_MODEL_PATH)
-    log.info("Binary model saved -> %s", BINARY_MODEL_PATH)
+def save_models(model: StrategyModel, scores: dict, metrics: dict | None = None) -> None:
+    os.makedirs(MODEL_DIR, exist_ok=True)
+    model.pit.save_model(BINARY_MODEL_PATH)
+    model.compound.save_model(MULTI_MODEL_PATH)
+    with open(CONFORMAL_PATH, "w", encoding="utf-8") as fh:
+        json.dump(scores, fh)
+    if metrics is not None:
+        with open(METRICS_PATH, "w", encoding="utf-8") as fh:
+            json.dump(metrics, fh, indent=2)
+    log.info("Models saved to %s", MODEL_DIR)
 
 
-def save_multiclass(model: xgb.XGBClassifier) -> None:
-    model.save_model(MULTI_MODEL_PATH)
-    log.info("Multiclass model saved -> %s", MULTI_MODEL_PATH)
-
-
-def _load_xgb(json_path: str, pkl_path: str) -> xgb.XGBClassifier:
-    """Load an XGBoost classifier, preferring the safe native JSON format.
-
-    Falls back to the legacy pickle ONLY if no JSON exists, emitting a loud
-    warning — pickle deserialization can execute arbitrary code, so a tampered
-    .pkl is an RCE vector. Run `migrate_pickles_to_json()` to remove the
-    fallback. Raises FileNotFoundError if neither artifact is present.
-    """
-    if os.path.exists(json_path):
-        model = xgb.XGBClassifier()
-        model.load_model(json_path)
-        return model
-    if os.path.exists(pkl_path):
-        log.warning(
-            "Loading model from legacy pickle %s — this executes code on load. "
-            "Run src/models/pitstop.py migrate to convert to safe JSON format.",
-            pkl_path,
-        )
-        return joblib.load(pkl_path)
-    raise FileNotFoundError(
-        f"No model artifact found at {json_path} or {pkl_path}. "
-        "Train with: python src/models/pitstop.py"
-    )
+def _load_xgb(path: str) -> xgb.XGBClassifier:
+    if not os.path.exists(path):
+        raise FileNotFoundError(f"No model at {path}. Train with: python -m src.models.pitstop")
+    model = xgb.XGBClassifier()
+    model.load_model(path)
+    return model
 
 
 def load_binary() -> xgb.XGBClassifier:
-    return _load_xgb(BINARY_MODEL_PATH, BINARY_MODEL_PKL_PATH)
+    return _load_xgb(BINARY_MODEL_PATH)
 
 
-def load_multiclass() -> xgb.XGBClassifier:
-    return _load_xgb(MULTI_MODEL_PATH, MULTI_MODEL_PKL_PATH)
+def load_multiclass() -> StrategyModel:
+    return StrategyModel(_load_xgb(BINARY_MODEL_PATH), _load_xgb(MULTI_MODEL_PATH))
 
 
-def migrate_pickles_to_json() -> None:
-    """One-time migration: convert legacy .pkl models to native .json.
+def load_metrics() -> dict:
+    if not os.path.exists(METRICS_PATH):
+        return {}
+    with open(METRICS_PATH, encoding="utf-8") as fh:
+        return json.load(fh)
 
-    Loads each legacy pickle (trusting it once) and re-saves it in the safe
-    native format, then the .pkl files can be deleted. Run this once on a
-    machine where the existing pickles are known-good.
-    """
-    for pkl_path, json_path, saver in (
-        (BINARY_MODEL_PKL_PATH, BINARY_MODEL_PATH, "binary"),
-        (MULTI_MODEL_PKL_PATH, MULTI_MODEL_PATH, "multiclass"),
-    ):
-        if not os.path.exists(pkl_path):
-            log.info("No legacy pickle at %s — skipping", pkl_path)
-            continue
-        model = joblib.load(pkl_path)
-        model.save_model(json_path)
-        log.info("Migrated %s -> %s (you can now delete %s)", pkl_path, json_path, pkl_path)
-
-
-# kept for dashboard backward compat
-def load():
-    return load_binary(), None
-
-
-# ---------------------------------------------------------------------------
-# SHAP
-# ---------------------------------------------------------------------------
 
 def get_shap_values(model: xgb.XGBClassifier, X: np.ndarray) -> np.ndarray:
-    import shap  # lazy: explainability-only dep, kept out of the import path
-    explainer = shap.TreeExplainer(model)
-    return explainer.shap_values(X)
+    """Exact SHAP contributions (log-odds) per row and feature.
+
+    XGBoost computes these itself, so the heavy ``shap`` package is not needed.
+    """
+    names = list(model.feature_names_in_)
+    dmatrix = xgb.DMatrix(np.asarray(X, dtype=float), feature_names=names)
+    return model.get_booster().predict(dmatrix, pred_contribs=True)[:, :-1]
 
 
 # ---------------------------------------------------------------------------
-# Entry point: train both models
+# Train and report
 # ---------------------------------------------------------------------------
+
+def score_laps(df: pd.DataFrame, p: np.ndarray, threshold: float) -> dict:
+    """Headline numbers of the pit model for modelling rows and their probabilities."""
+    y = df["WillPitInN"].to_numpy()
+    result = evaluate_binary(y, p, threshold)
+    result["races"] = int(df[["Year", "EventName"]].drop_duplicates().shape[0])
+    result["stops_flagged"], result["stops"] = stop_recall(df, p, threshold)
+    alerts = df["LapsUntilPit"].to_numpy()[p >= threshold]
+    result["within_6_laps"] = float(((alerts >= 1) & (alerts <= 6)).mean()) if len(alerts) else 0.0
+    result["reliability"] = reliability(y, p)
+    return result
+
+
+def score_season(model: StrategyModel, scores: dict, df: pd.DataFrame, threshold: float) -> dict:
+    """All headline numbers for unseen races: pit calls, prediction sets and tyre choice."""
+    from src.data.processor import modelling_rows, prepare_X_y
+
+    df = modelling_rows(df)
+    X, y, _ = prepare_X_y(df)
+    out = predict_with_uncertainty(model.pit, X, alpha=0.10, scores=scores["binary"])
+    result = score_laps(df, out["probs"][:, 1], threshold)
+    covered = np.array([yi in s for yi, s in zip(y, out["pred_set"])])
+    result["coverage_stop"] = float(covered[y == 1].mean())
+    result["coverage_no_stop"] = float(covered[y == 0].mean())
+
+    choice = df["NextCompound"].to_numpy()
+    stop = (choice > 0) & ~_wet(df)
+    if stop.any():
+        pred = model.compound.predict_proba(X[stop]).argmax(axis=1) + 1
+        result["compound_accuracy"] = float((pred == choice[stop]).mean())
+        result["compound_baseline"] = float(pd.Series(choice[stop]).value_counts(normalize=True).max())
+    return result
+
+
+def main() -> None:
+    from src.config import PIT_DECISION_THRESHOLD, TEST_YEARS, TRAIN_YEARS
+    from src.data.history import load_history, update_history
+    from src.monitoring.drift import save_reference_stats
+    from src.data.processor import get_feature_columns
+
+    log.info("Training on %s, testing on %s", TRAIN_YEARS, TEST_YEARS)
+    update_history(TRAIN_YEARS + TEST_YEARS)
+    train = load_history(TRAIN_YEARS)
+    model, scores = fit_models(train)
+    test = load_history(TEST_YEARS)
+    wet = test["WetRace"]
+    metrics = {
+        "train_years": TRAIN_YEARS,
+        "test_years": TEST_YEARS,
+        "test": score_season(model, scores, test[~wet], PIT_DECISION_THRESHOLD),
+        "test_wet": score_season(model, scores, test[wet], PIT_DECISION_THRESHOLD),
+    }
+    save_models(model, scores, metrics)
+    save_reference_stats(train[get_feature_columns()], os.path.join(_ROOT, "monitoring", "reference_stats.json"))
+    for part in ("test", "test_wet"):
+        print(part, json.dumps({k: v for k, v in metrics[part].items() if k != "reliability"}, indent=2))
+
 
 if __name__ == "__main__":
-    import sys
-    sys.path.insert(0, ".")
-    logging.basicConfig(level=logging.INFO)
-
-    # `python src/models/pitstop.py migrate` converts legacy pickles to JSON
-    # without retraining (no data/network needed).
-    if len(sys.argv) > 1 and sys.argv[1] == "migrate":
-        migrate_pickles_to_json()
-        sys.exit(0)
-
-    from src.data.fetcher import load_multiple_races
-    from src.data.processor import build_feature_matrix, prepare_X_y, prepare_X_y_multiclass
-    from src.config import CONFORMAL_CAL_FRAC, TRAIN_YEARS, TEST_YEARS
-    from sklearn.model_selection import train_test_split
-
-    log.info("Loading %s training races...", TRAIN_YEARS)
-    train_laps = load_multiple_races(years=TRAIN_YEARS)
-    train_df = build_feature_matrix(train_laps)
-
-    log.info("Loading %s test races...", TEST_YEARS)
-    test_laps = load_multiple_races(years=TEST_YEARS)
-    test_df = build_feature_matrix(test_laps)
-
-    X_train, y_bin_train, feature_cols = prepare_X_y(train_df)
-    X_test, y_bin_test, _ = prepare_X_y(test_df)
-    _, y_multi_train, _ = prepare_X_y_multiclass(train_df)
-    _, y_multi_test, _ = prepare_X_y_multiclass(test_df)
-
-    X_tr, X_cal, y_bin_tr, y_bin_cal = train_test_split(
-        X_train, y_bin_train, test_size=CONFORMAL_CAL_FRAC, random_state=42
-    )
-    # Same random_state ⇒ identical split, so X_cal lines up row-for-row with
-    # y_multi_cal. We need y_multi_cal to calibrate the multiclass conformal
-    # scores (previously discarded, which left conformal_multi.npy ungenerated).
-    _, _, y_multi_tr, y_multi_cal = train_test_split(
-        X_train, y_multi_train, test_size=CONFORMAL_CAL_FRAC, random_state=42
-    )
-
-    log.info("=== Binary model ===")
-    binary_model = train_binary(X_tr, y_bin_tr, feature_cols)
-    calibrate_conformal(binary_model, X_cal, y_bin_cal, mode="binary")
-    log.info("Binary test results:")
-    evaluate_binary(binary_model, X_test, y_bin_test)
-    save_binary(binary_model)
-
-    log.info("=== Multiclass model ===")
-    multi_model = train_multiclass(X_tr, y_multi_tr, feature_cols)
-    calibrate_conformal(multi_model, X_cal, y_multi_cal, mode="multi")
-    log.info("Multiclass test results:")
-    evaluate_multiclass(multi_model, X_test, y_multi_test)
-    save_multiclass(multi_model)
+    sys.path.insert(0, _ROOT)
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    main()

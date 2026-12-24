@@ -19,7 +19,7 @@ from .models import (
 from .inference import predict_pitstop
 from .session import SessionData
 from .theme import (
-    COLORS, COMPOUND_COLOR, TEAM_COLORS,
+    COLORS, COMPOUND_COLOR, driver_colors,
     apply_theme, hex_to_rgba, compound_pattern, empty_fig,
 )
 
@@ -261,7 +261,9 @@ def build_kf_rate_chart(data: SessionData, driver: str, current_lap: int = 0) ->
 def build_pit_probability_bars(
     feat_view: pd.DataFrame,
     model_key: str, alpha: float, actual_pit_laps: list[int] | None = None,
+    coverage: float = 0.90,
 ) -> tuple[go.Figure, dict]:
+    """`alpha` is the action threshold; `coverage` sizes the prediction sets."""
     if model_key == "XGB · Compound":
         X, _, feature_cols = prepare_X_y_multiclass(feat_view)
         model = load_xgb_multi()
@@ -271,7 +273,7 @@ def build_pit_probability_bars(
         if not ok:
             raise ValueError(msg)
         X, feature_cols = align_X_to_model(model, X, feature_cols)
-        r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="multiclass")
+        r = predict_pitstop(model, X, feature_cols, alpha=1 - coverage, mode="multiclass")
         probs = r["probs"][:, 1:].max(axis=1)
         confidence = r["confidence"]
     elif model_key == "XGB · Binary":
@@ -283,30 +285,18 @@ def build_pit_probability_bars(
         if not ok:
             raise ValueError(msg)
         X, feature_cols = align_X_to_model(model, X, feature_cols)
-        r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="binary")
+        r = predict_pitstop(model, X, feature_cols, alpha=1 - coverage, mode="binary")
         probs = r["probs"][:, 1]
         confidence = r["confidence"]
     else:
-        X, _, feature_cols = prepare_X_y(feat_view)
+        _, _, feature_cols = prepare_X_y(feat_view)
         model = load_bilstm(len(feature_cols))
         if model is None:
             return go.Figure(), {}
-        import torch
-        from src.models.pitstop_lstm import LapSequenceDataset
-        dataset = LapSequenceDataset(feat_view, feature_cols)
-        loader = torch.utils.data.DataLoader(dataset, batch_size=256)
-        model.eval()
-        raw = []
-        with torch.no_grad():
-            for Xb, _ in loader:
-                raw.extend(torch.sigmoid(model(Xb)).numpy())
-        probs = np.array(raw)
+        from src.models.pitstop_lstm import predict as predict_sequence
+        probs = predict_sequence(model, feat_view, feature_cols)
         confidence = np.abs(probs - 0.5) * 2
-        feat_view = feat_view.iloc[-len(probs):].copy()
         r = {"threshold": 0.5}
-
-    if len(probs) != len(feat_view):
-        feat_view = feat_view.iloc[-len(probs):].copy()
 
     prob_df = feat_view[["Driver", "LapNumber", "Compound"]].copy()
     prob_df["P"] = probs
@@ -332,12 +322,6 @@ def build_pit_probability_bars(
             "Lap %{x}<br>"
             "P(pit): %{customdata[0]:.0%}<br>"
             "Compound: %{customdata[1]}<extra></extra>"
-        ),
-        error_y=dict(
-            type="data",
-            array=((1 - prob_df["Conf"]) * 0.12).values,
-            visible=True,
-            color="rgba(200,200,200,0.35)",
         ),
     ))
     # Set y-axis ceiling dynamically so the area remains legible for both
@@ -423,7 +407,7 @@ def build_pit_window_heatmap(feat_df: pd.DataFrame, alpha: float) -> go.Figure:
         try:
             r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="binary")
             probs = r["probs"][:, 1]
-            laps = sub["LapNumber"].values[-len(probs):]
+            laps = sub["LapNumber"].to_numpy()
             for lap, p in zip(laps, probs):
                 if lap in lap_idx:
                     z_matrix[di, lap_idx[int(lap)]] = float(p)
@@ -464,7 +448,7 @@ def build_pit_window_heatmap(feat_df: pd.DataFrame, alpha: float) -> go.Figure:
 # ─── Strategy Gantt ───────────────────────────────────────────────────────
 
 def build_strategy_gantt(data: SessionData) -> go.Figure:
-    laps = data.laps
+    laps = data.all_laps
     if laps.empty or "LapNumber" not in laps.columns:
         return empty_fig("No stint data to chart for this race", height=420)
 
@@ -536,7 +520,8 @@ def build_strategy_gantt(data: SessionData) -> go.Figure:
     strip_end_x = bar_start_x - strip_gap
     strip_base_x = strip_end_x - strip_width
     team_strip_x = [strip_base_x] * len(drivers_order)
-    team_strip_colors = [TEAM_COLORS.get(d, COLORS["text_3"]) for d in drivers_order]
+    palette = driver_colors(laps)
+    team_strip_colors = [palette.get(d, COLORS["text_3"]) for d in drivers_order]
     # Driver → team name lookup so hovering the strip reveals what it encodes.
     team_of: dict[str, str] = (
         laps.dropna(subset=["Driver"]).groupby("Driver")["Team"].first().to_dict()
@@ -585,7 +570,7 @@ def build_compound_sankey(data: SessionData) -> go.Figure:
     Each driver's sorted stints become a chain of transitions. Link width = number
     of drivers taking that transition. Shows the dominant strategic routes at a glance.
     """
-    laps = data.laps
+    laps = data.all_laps
     fig_empty = empty_fig("Not enough stint transitions to chart", height=340)
     if laps.empty or "Compound" not in laps.columns or "Stint" not in laps.columns:
         return fig_empty
@@ -662,71 +647,6 @@ def build_compound_sankey(data: SessionData) -> go.Figure:
         height=340,
     )
     return fig
-
-
-# ─── Compound stacked bars ────────────────────────────────────────────────
-
-def build_compound_stacked_bars(
-    data: SessionData,
-    feat_view: pd.DataFrame,
-    alpha: float,
-    rec_df: pd.DataFrame | None = None,
-    best_lap: int | None = None,
-) -> go.Figure:
-    model = load_xgb_multi()
-    if rec_df is None:
-        if model is None or feat_view.empty:
-            return empty_fig(height=320)
-        X, _, feature_cols = prepare_X_y_multiclass(feat_view)
-        X, feature_cols = align_X_to_model(model, X, feature_cols)
-        r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="multiclass")
-        rec_df = feat_view[["LapNumber"]].copy()
-        rec_df["P_NoPit"] = r["probs"][:, 0]
-        rec_df["P_SOFT"] = r["probs"][:, 1]
-        rec_df["P_MEDIUM"] = r["probs"][:, 2]
-        rec_df["P_HARD"] = r["probs"][:, 3]
-    if rec_df.empty:
-        return empty_fig(height=320)
-
-    fig = go.Figure()
-    # Show NoPit as a faint grey baseline so users can see where the model
-    # is confident no pit will happen.
-    fig.add_trace(go.Bar(
-        name="No pit", x=rec_df["LapNumber"], y=rec_df["P_NoPit"],
-        marker_color=hex_to_rgba(COLORS["text_3"], 0.45),
-    ))
-    for compound, col, color in [
-        ("SOFT",   "P_SOFT",   COLORS["soft"]),
-        ("MEDIUM", "P_MEDIUM", COLORS["medium"]),
-        ("HARD",   "P_HARD",   COLORS["hard"]),
-    ]:
-        fig.add_trace(go.Bar(
-            name=compound, x=rec_df["LapNumber"], y=rec_df[col],
-            marker=dict(color=color,
-                        pattern=dict(shape=compound_pattern(compound),
-                                     fgopacity=0.35, size=6, solidity=0.30)),
-        ))
-    fig.update_layout(
-        barmode="stack",
-        xaxis_title="Candidate lap", yaxis_title="P(compound)",
-        yaxis_range=[0, 1.0],
-    )
-    if best_lap is not None and best_lap > 0:
-        fig.add_vline(
-            x=best_lap,
-            line_dash="dot",
-            line_color=COLORS["accent"],
-            annotation_text=f"best L{best_lap}",
-            annotation_font_color=COLORS["text_2"],
-        )
-        fig.add_vrect(
-            x0=best_lap - 1.5,
-            x1=best_lap + 1.5,
-            fillcolor=hex_to_rgba(COLORS["accent"], 0.12),
-            line_width=0,
-            layer="below",
-        )
-    return apply_theme(fig, height=320)
 
 
 def build_best_option_timeline(
@@ -975,7 +895,7 @@ def build_pit_vs_nopit_chart(rec_df: pd.DataFrame, action_threshold: float) -> g
 
 def build_probability_river(
     feat_df: pd.DataFrame,
-    alpha: float,
+    threshold: float,
     drivers: list[str] | None = None,
     max_drivers: int = 8,
 ) -> go.Figure:
@@ -991,8 +911,11 @@ def build_probability_river(
     if model is None or feat_df.empty or "Driver" not in feat_df.columns:
         return empty_fig(height=380)
 
-    all_drivers = sorted(feat_df["Driver"].dropna().unique().tolist())
-    target_drivers = (drivers or all_drivers)[:max_drivers]
+    # Front-runners by position at the latest lap shown.
+    last = feat_df.dropna(subset=["Position"]).sort_values("LapNumber").groupby("Driver")
+    order = last[["LapNumber", "Position"]].last().sort_values(["LapNumber", "Position"], ascending=[False, True])
+    target_drivers = (drivers or order.index.tolist())[:max_drivers]
+    palette = driver_colors(feat_df)
 
     fig = go.Figure()
 
@@ -1003,13 +926,12 @@ def build_probability_river(
         try:
             X, _, feature_cols = prepare_X_y(d)
             X, feature_cols = align_X_to_model(model, X, feature_cols)
-            r = predict_pitstop(model, X, feature_cols, alpha=1 - alpha, mode="binary")
-            probs = r["probs"][:, 1]
-            laps = d["LapNumber"].values[-len(probs):]
-        except Exception:
+            probs = predict_pitstop(model, X, feature_cols, mode="binary")["probs"][:, 1]
+            laps = d["LapNumber"].to_numpy()
+        except ValueError:
             continue
 
-        color = TEAM_COLORS.get(driver, COLORS["text_3"])
+        color = palette.get(driver, COLORS["text_3"])
 
         fig.add_trace(go.Scatter(
             x=laps,
@@ -1022,9 +944,8 @@ def build_probability_river(
             hovertemplate=f"<b>{driver}</b> L%{{x}}<br>P(pit): %{{y:.0%}}<extra></extra>",
         ))
 
-        # Actual pit stop markers (Stint increment = pit happened)
-        if "Stint" in d.columns:
-            pit_laps = d[d["Stint"].diff() > 0]["LapNumber"].tolist()
+        if "PitStop" in d.columns:
+            pit_laps = d.loc[d["PitStop"] == 1, "LapNumber"].tolist()
             for lap in pit_laps:
                 fig.add_vline(
                     x=lap,
@@ -1035,10 +956,10 @@ def build_probability_river(
                 )
 
     fig.add_hline(
-        y=alpha,
+        y=threshold,
         line_dash="dash",
         line_color=COLORS["line"],
-        annotation_text=f"{alpha:.0%} threshold",
+        annotation_text=f"{threshold:.0%} threshold",
         annotation_font_color=COLORS["text_2"],
         annotation_position="top left",
     )
@@ -1051,64 +972,30 @@ def build_probability_river(
     return apply_theme(fig, height=380)
 
 
-# ─── SHAP bars ────────────────────────────────────────────────────────────
+# ─── Explanations ─────────────────────────────────────────────────────────
 
-def stratified_shap_sample(X: np.ndarray, y: np.ndarray, sample_size: int) -> np.ndarray:
-    if len(X) <= sample_size:
-        return X
-    rng = np.random.default_rng(42)
-    pit_idx = np.where(y == 1)[0]
-    nopit_idx = np.where(y == 0)[0]
-    n_pit = min(len(pit_idx), sample_size // 2)
-    n_nopit = min(len(nopit_idx), sample_size - n_pit)
-    idx = np.concatenate([
-        rng.choice(pit_idx, n_pit, replace=False),
-        rng.choice(nopit_idx, n_nopit, replace=False),
-    ])
-    return X[idx]
-
-
-def build_shap_bars(
-    data: SessionData, feat_view: pd.DataFrame, scope: str,
-    sample_size: int, shap_vals: np.ndarray | None = None,
-    feature_cols: list[str] | None = None,
+def build_contribution_bars(
+    contributions: np.ndarray, feature_cols: list[str], scope: str, top: int = 12,
 ) -> go.Figure:
-    """If shap_vals + feature_cols are pre-computed, reuse them; otherwise compute."""
-    import shap as shap_lib
-    model = load_xgb_binary()
-    if model is None or feat_view.empty:
-        return empty_fig(height=360)
+    """Bars of SHAP contributions.
 
-    if shap_vals is None or feature_cols is None:
-        X, y, feature_cols = prepare_X_y(feat_view)
-        X, feature_cols = align_X_to_model(model, X, feature_cols)
-        sample = stratified_shap_sample(X, y, sample_size)
-        explainer = shap_lib.TreeExplainer(model)
-        shap_vals = explainer.shap_values(sample)
+    scope "lap": one row, signed (what pushed this lap's call).
+    scope "global": many rows, mean size of the effect.
+    """
+    from .theme import display_name
 
-    if scope == "global":
-        mean_abs = np.abs(shap_vals).mean(axis=0)
-        order = np.argsort(mean_abs)[-12:]
-        from .theme import display_name
-        fig = go.Figure(go.Bar(
-            x=mean_abs[order],
-            y=[display_name(feature_cols[i]) for i in order],
-            orientation="h",
-            marker_color=COLORS["accent"],
-        ))
-        fig.update_layout(xaxis_title="Overall importance", yaxis_title="")
-    else:
-        last_shap = shap_vals[-1]
-        order = np.argsort(np.abs(last_shap))[-12:]
-        colors = [COLORS["accent"] if v > 0 else COLORS["stay"] for v in last_shap[order]]
-        from .theme import display_name
-        fig = go.Figure(go.Bar(
-            x=last_shap[order],
-            y=[display_name(feature_cols[i]) for i in order],
-            orientation="h",
-            marker_color=colors,
-        ))
-        fig.add_vline(x=0, line_color=COLORS["line"])
-        fig.update_layout(xaxis_title="Influence on pit decision  (red → PIT · teal → STAY)", yaxis_title="")
-
+    is_lap = scope == "lap"
+    values = np.asarray(contributions) if is_lap else np.abs(contributions).mean(axis=0)
+    order = np.argsort(np.abs(values))[-top:]
+    colors = [COLORS["stay"] if is_lap and values[i] < 0 else COLORS["accent"] for i in order]
+    fig = go.Figure(go.Bar(
+        x=values[order], y=[display_name(feature_cols[i]) for i in order],
+        orientation="h", marker_color=colors,
+        hovertemplate="%{y}: %{x:+.2f}<extra></extra>",
+    ))
+    fig.add_vline(x=0, line_color=COLORS["line"])
+    fig.update_layout(
+        xaxis_title="Red pushes toward a stop, teal toward staying out" if is_lap else "Average size of the effect",
+        yaxis_title="",
+    )
     return apply_theme(fig, height=360)

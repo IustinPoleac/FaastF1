@@ -1,0 +1,47 @@
+---
+import type { Race, RaceDetail } from '../../lib/types';
+interface Props { race: Race; detail: RaceDetail }
+const { race, detail } = Astro.props;
+const LETTER = { SOFT: 'S', MEDIUM: 'M', HARD: 'H' } as const;
+const rows = (['SOFT', 'MEDIUM', 'HARD'] as const).flatMap((c) => (detail.wear[c] ? [{ c, w: detail.wear[c]! }] : []));
+const drawn = rows.some((r) => r.w.curve.length > 1);
+const flat = rows.some((r) => r.w.loss !== null && r.w.loss <= 0);
+---
+<section id="tyres">
+  <h2>Tyre wear</h2>
+  {rows.length ? <>
+    {drawn && <figure>
+      <figcaption>
+        <h3>How much slower a worn tyre is</h3>
+        <p>Middle value of all stints of eight clean laps or more. Fuel is taken out: a car burning fuel gets about 0.055 s faster every lap, which hides part of the wear.</p>
+      </figcaption>
+      <div class="panel"><div data-chart="wear" class="tall"></div></div>
+    </figure>}
+    <div class="table-scroll">
+      <table>
+        <caption class="visually-hidden">Tyre use by compound</caption>
+        <thead><tr><th>Tyre</th><th class="num">Sets used</th><th class="num">Average stint</th><th class="num">Longest stint</th><th class="num">Lost per lap of age</th></tr></thead>
+        <tbody>{rows.map(({ c, w }) => (
+          <tr>
+            <td><span class="fit"><span class="tyre" data-t={LETTER[c]}>{LETTER[c]}</span>{c.charAt(0) + c.slice(1).toLowerCase()}</span></td>
+            <td class="num">{w.stints}</td>
+            <td class="num">{w.average} laps</td>
+            <td class="num">{w.longest} laps</td>
+            <td class="num">{w.loss === null ? 'Too few stints' : `${w.loss < 0 ? '\u2212' : ''}${Math.abs(w.loss).toFixed(2)} s`}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+    {flat && <p class="muted">A figure at or below zero means the track got faster over the race by more than the tyres wore down.</p>}
+    <figure>
+      <figcaption>
+        <h3>Estimated wear: <span data-name="wear-now">{race.drivers[0].name}</span></h3>
+        <p>The model's own running estimate, updated after every clean lap. Vertical lines are stops{race.neutral > 0 && ', yellow bands are laps under a safety car'}.</p>
+      </figcaption>
+      <div class="panel"><div data-chart="wear-now"></div></div>
+    </figure>
+  </> : <p>{race.wet ? 'It rained, so lap times say more about the track drying or getting wetter than about the tyres.' : 'The feed lost the tyre data for this race.'}</p>}
+</section>
+<style>
+  .fit { display: inline-flex; align-items: center; gap: 0.5rem; }
+</style>

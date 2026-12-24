@@ -26,9 +26,10 @@ from src.utils.helpers import ensure_lap_time_seconds
 
 log = logging.getLogger(__name__)
 
-# Dry-race average fuel-burn correction: 0.034 s/lap improvement.
+# Fuel burn makes the car faster every lap. Rule of thumb: 0.3 s per 10 kg,
+# with about 1.8 kg burned per lap, so roughly 0.055 s per lap.
 # Shared by KalmanTyreFilter default and project_lap_times so they stay in sync.
-_FUEL_SEC_PER_LAP: float = 0.034
+_FUEL_SEC_PER_LAP: float = 0.055
 
 
 @dataclass
@@ -129,7 +130,9 @@ def fit_kalman_per_stint(laps: pd.DataFrame) -> pd.DataFrame:
 
     for _, group in laps.groupby(keys, sort=False):
         group = group.dropna(subset=["LapTimeSeconds", tyre_col])
-        if len(group) < 2:
+        if "IsAccurate" in group.columns:  # in/out and SC laps say nothing about wear
+            group = group[group["IsAccurate"].astype(bool)]
+        if group.empty:  # one lap is enough to start: skipping it told the first lap how long the stint would be
             continue
 
         first_time = group["LapTimeSeconds"].iloc[0]
@@ -145,8 +148,10 @@ def fit_kalman_per_stint(laps: pd.DataFrame) -> pd.DataFrame:
         out_rate = np.empty(n, dtype=float)
         out_resid = np.empty(n, dtype=float)
         for i in range(n):
+            # The car gets lighter and faster every lap, which hides tyre wear.
+            # Add the fuel gain back so the filter sees the tyre alone.
             fuel_correction = kf.fuel_sec_per_lap * race_laps[i]
-            pace, rate, resid = kf.update(ages[i], times[i] - fuel_correction)
+            pace, rate, resid = kf.update(ages[i], times[i] + fuel_correction)
             out_pace[i] = pace
             out_rate[i] = rate
             out_resid[i] = resid
@@ -158,6 +163,9 @@ def fit_kalman_per_stint(laps: pd.DataFrame) -> pd.DataFrame:
     laps["KF_BasePace"] = kf_pace
     laps["KF_DegRate"] = kf_rate
     laps["KF_Residual"] = kf_resid
+    # Between two usable laps the best estimate is the last one.
+    carry = ["KF_BasePace", "KF_DegRate"]
+    laps[carry] = laps.groupby(keys, sort=False)[carry].ffill()
 
     rate_diff = laps.groupby(keys, sort=False)["KF_DegRate"].diff()
     laps["KF_DegCliff"] = (rate_diff > KF_CLIFF_THRESHOLD).fillna(False).astype(int)
@@ -173,7 +181,7 @@ def project_lap_times(
 ) -> np.ndarray:
     """
     Project future lap times from current Kalman state.
-    Optionally include fuel correction (0.034 s per lap improvement).
+    Optionally include fuel correction (see _FUEL_SEC_PER_LAP).
     """
     projected = base_pace + deg_rate * tyre_ages
     if fuel_laps is not None:

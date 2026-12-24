@@ -1,0 +1,33 @@
+---
+import type { SeasonScore } from '../lib/types';
+interface Props { season: SeasonScore }
+const { season } = Astro.props;
+const S = 320;
+const pt = (v: number) => v * S;
+---
+<figure class="rel">
+  <svg viewBox={`-44 -10 ${S + 68} ${S + 54}`} role="img" aria-label={`Predicted against real pit chance in ${season.year}: ${season.reliability.map((r) => `${Math.round(r.predicted * 100)}% predicted, ${Math.round(r.observed * 100)}% real`).join('; ')}`}>
+    {[0, 0.25, 0.5, 0.75, 1].map((v) => (
+      <g>
+        <line x1="0" x2={S} y1={S - pt(v)} y2={S - pt(v)} class="grid" />
+        <text x="-8" y={S - pt(v) + 5} text-anchor="end">{v * 100}%</text>
+        <text x={pt(v)} y={S + 20} text-anchor="middle">{v * 100}%</text>
+      </g>
+    ))}
+    <line x1="0" y1={S} x2={S} y2="0" class="ideal" />
+    <polyline points={season.reliability.map((r) => `${pt(r.predicted)},${S - pt(r.observed)}`).join(' ')} class="real" />
+    {season.reliability.map((r) => <circle cx={pt(r.predicted)} cy={S - pt(r.observed)} r="6" />)}
+    <text x={S / 2} y={S + 40} text-anchor="middle">Chance shown on the site</text>
+  </svg>
+  <figcaption>How often a stop really followed, by the chance the site showed. On the dashed line the two would match exactly. {season.year} season, {season.laps.toLocaleString('en-GB')} laps.</figcaption>
+</figure>
+<style>
+  .rel { max-width: 30rem; background: var(--paper); padding: var(--s3); }
+  svg { display: block; width: 100%; }
+  text { font: 500 14px var(--body); fill: var(--muted); }
+  .grid { stroke: var(--rule); }
+  .ideal { stroke: var(--muted); stroke-dasharray: 5 5; }
+  .real { fill: none; stroke: var(--call-ink); stroke-width: 3; }
+  circle { fill: var(--call-ink); }
+  figcaption { padding-top: var(--s2); color: var(--muted); font-size: 0.9375rem; }
+</style>

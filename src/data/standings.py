@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import datetime
 import logging
 import os
+import time
 
 import numpy as np
 import pandas as pd
@@ -35,8 +37,8 @@ def load_season_results(year: int) -> pd.DataFrame:
              FastestLap, PositionsGained.
     """
     path = season_results_path(year)
-    if os.path.exists(path):
-        return pd.read_parquet(path)
+    if os.path.exists(path) and not _is_stale(year, path):
+        return _mark_dnf(pd.read_parquet(path))
 
     log.info("Season %s not cached — fetching from Ergast (this may take ~15s)...", year)
     try:
@@ -46,10 +48,32 @@ def load_season_results(year: int) -> pd.DataFrame:
             os.makedirs(PARQUET_DIR, exist_ok=True)
             df.to_parquet(path, index=False, compression="snappy")
             log.info("Cached season %s results to %s", year, path)
-        return df
+        return _mark_dnf(df)
     except Exception as exc:
         log.warning("Ergast fetch failed for %s: %s", year, exc)
-        return pd.DataFrame()
+        return _mark_dnf(pd.read_parquet(path)) if os.path.exists(path) else pd.DataFrame()
+
+
+def _is_stale(year: int, path: str) -> bool:
+    """A finished season never changes; refresh the running one once a day."""
+    today = datetime.date.today()
+    return year >= today.year and time.time() - os.path.getmtime(path) > 86_400
+
+
+def is_dnf(status: str) -> bool:
+    """True when the car did not finish.
+
+    Lapped cars DID finish. The results feed used to call them "+1 Lap" and
+    now says "Lapped", which was being counted as a retirement.
+    """
+    status = str(status).strip()
+    return not (status in ("Finished", "Lapped") or (status.startswith("+") and "Lap" in status))
+
+
+def _mark_dnf(df: pd.DataFrame) -> pd.DataFrame:
+    if "Status" in df.columns:
+        df["DNF"] = df["Status"].map(is_dnf).astype(int)
+    return df
 
 
 def race_results_only(df: pd.DataFrame) -> pd.DataFrame:
@@ -62,7 +86,8 @@ def race_results_only(df: pd.DataFrame) -> pd.DataFrame:
 def compute_cumulative_standings(df: pd.DataFrame) -> pd.DataFrame:
     """Return per-driver per-round cumulative stats.
 
-    Input: raw results (from load_season_results, races only).
+    Input: raw results (from load_season_results), sprints included. Sprint
+    points are added to the Grand Prix of the same weekend.
     Output: sorted by Round, then CumulativePoints descending.
 
     Columns added:
@@ -73,7 +98,10 @@ def compute_cumulative_standings(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame()
 
-    df = df.sort_values(["Driver", "Round"]).copy()
+    weekend = df.groupby(["Driver", "Round"])["Points"].sum()
+    df = race_results_only(df).sort_values(["Driver", "Round"]).copy()
+    race_points = df["Points"].copy()
+    df["Points"] = [weekend[k] for k in zip(df["Driver"], df["Round"])]
 
     # Cumulative points
     df["CumulativePoints"] = df.groupby("Driver")["Points"].cumsum()
@@ -94,7 +122,7 @@ def compute_cumulative_standings(df: pd.DataFrame) -> pd.DataFrame:
 
     # Expected points from grid position
     df["ExpectedPoints"] = df["GridPosition"].map(_GRID_EXPECTED_POINTS).fillna(0.0)
-    df["PointsDelta"]    = (df["Points"] - df["ExpectedPoints"]).round(2)
+    df["PointsDelta"]    = (race_points - df["ExpectedPoints"]).round(2)
 
     # Season position after each round
     df["SeasonPosition"] = (
@@ -109,6 +137,9 @@ def compute_cumulative_standings(df: pd.DataFrame) -> pd.DataFrame:
 def compute_final_summary(df: pd.DataFrame) -> pd.DataFrame:
     """One-row-per-driver season summary with all aggregate metrics.
 
+    Pass ALL sessions: championship points include sprints. Every other
+    statistic (wins, podiums, average finish) counts Grands Prix only.
+
     Includes: TotalPoints, Wins, Podiums, PointsFinishes, DNFs,
               FastestLaps, RacesEntered, AvgFinish, AvgGrid,
               AvgPositionsGained, ConsistencyScore (0–1, higher = more consistent),
@@ -117,11 +148,14 @@ def compute_final_summary(df: pd.DataFrame) -> pd.DataFrame:
     if df.empty:
         return pd.DataFrame()
 
-    df = df.copy()
+    all_points = df.groupby("Driver")["Points"].sum()
+    # One row per driver even after a mid-season move; show the latest team.
+    latest_team = df.sort_values("Round").groupby("Driver")["Constructor"].last()
+    df = race_results_only(df).copy()
     df["_ExpectedPts"] = df["GridPosition"].map(_GRID_EXPECTED_POINTS).fillna(0.0)
     df["_PointsDelta"] = (df["Points"] - df["_ExpectedPts"]).round(2)
 
-    grp = df.groupby(["Driver", "FullName", "Constructor"])
+    grp = df.groupby(["Driver", "FullName"])
     summary = grp.agg(
         TotalPoints         = ("Points", "sum"),
         Wins                = ("Position", lambda x: (x == 1).sum()),
@@ -136,14 +170,17 @@ def compute_final_summary(df: pd.DataFrame) -> pd.DataFrame:
         PointsDelta         = ("_PointsDelta", "sum"),
     ).reset_index()
 
+    summary["TotalPoints"] = summary["Driver"].map(all_points)
+    summary.insert(2, "Constructor", summary["Driver"].map(latest_team))
+
     # Consistency: lower std of finish positions = more consistent
     pos_std = df.groupby("Driver")["Position"].std().fillna(0).rename("_pos_std")
     summary = summary.merge(pos_std, on="Driver", how="left")
     summary["ConsistencyScore"] = (1.0 - summary["_pos_std"] / 19.0).clip(0, 1).round(3)
     summary = summary.drop(columns=["_pos_std"])
 
-    # Final championship position
-    summary = summary.sort_values("TotalPoints", ascending=False).reset_index(drop=True)
+    # Final championship position; ties are split by wins, then podiums
+    summary = summary.sort_values(["TotalPoints", "Wins", "Podiums"], ascending=False).reset_index(drop=True)
     summary.insert(0, "FinalPosition", summary.index + 1)
 
     return summary

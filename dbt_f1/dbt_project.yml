@@ -1,0 +1,25 @@
+name: 'f1_warehouse'
+version: '1.0.0'
+config-version: 2
+
+profile: 'f1_warehouse'
+
+model-paths: ["models"]
+analysis-paths: ["analyses"]
+test-paths: ["tests"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+
+clean-targets:
+  - "target"
+  - "dbt_packages"
+
+models:
+  f1_warehouse:
+    staging:
+      +materialized: view      # Views rebuild fast; swap to table for large datasets
+      +schema: staging
+    marts:
+      +materialized: table     # Mart tables are persisted for dashboard + ML queries
+      +schema: main

@@ -42,6 +42,13 @@ const ST = {
 async function waitForLoad(page) {
   // Wait for Streamlit to finish its initial render
   await page.waitForLoadState('networkidle');
+  // First visit shows the welcome page: open the demo race from there
+  const demo = page.getByRole('button', { name: /Try a demo/i });
+  await demo.or(page.locator(ST.tab)).first().waitFor({ timeout: 45_000 }); // cold start is slow
+  if (await demo.isVisible().catch(() => false)) {
+    await demo.click();
+    await page.locator(ST.tab).first().waitFor({ timeout: 45_000 });
+  }
   // Wait for any spinners to disappear
   await page.waitForFunction(() => {
     const spinners = document.querySelectorAll('[data-testid="stSpinner"]');

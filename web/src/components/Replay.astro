@@ -1,0 +1,148 @@
+---
+import { url } from '../lib/format';
+import type { RaceSummary } from '../lib/types';
+
+interface Props { race: RaceSummary; lap?: number; driver?: string; threshold: number; window: number }
+const { race, lap = 1, driver = '', threshold, window: ahead } = Astro.props;
+const alert = Math.round(threshold * 100);
+---
+<race-replay data-src={url(`data/races/${race.slug}.json`)} data-lap={lap} data-driver={driver} data-alert={alert} data-window={ahead} data-laps={race.laps}>
+  <div class="controls">
+    <button class="button play" type="button" disabled>Play</button>
+    <label class="slider">
+      <span class="visually-hidden">Lap</span>
+      <input type="range" min="1" max={race.laps} value={lap} disabled />
+    </label>
+  </div>
+  <div class="status"><output class="lapcount">Lap {lap} of {race.laps}</output><span class="flag"></span></div>
+
+  <div class="stage">
+    <div class="sheet">
+      <div class="row head" aria-hidden="true">
+        <span>Pos</span><span>Driver</span><span class="gap">Gap ahead</span><span>Tyre age</span><span class="track">Laps driven</span><span class="chance">Pit chance</span>
+      </div>
+      <ol class="rows"><li class="loading">Loading the race. If nothing appears, reload the page.</li></ol>
+      <label class="spoiler"><input type="checkbox" disabled /> Show what happened later</label>
+    </div>
+
+    <aside class="side" aria-live="off">
+      <div class="board" role="img" aria-label="Pit board">
+        <div class="plate b-code">&nbsp;</div>
+        <div class="plate b-two"><span class="b-pos"></span><span class="b-left"></span></div>
+        <div class="plate b-call">&nbsp;</div>
+      </div>
+      <div class="notes">
+        <p class="n-main"></p>
+        <p class="n-rejoin"></p>
+        <p class="n-next"></p>
+        <p class="n-for"></p>
+        <p class="n-against"></p>
+      </div>
+    </aside>
+
+    {race.scored && <figure class="curve">
+      <figcaption></figcaption>
+      <svg role="img" aria-label="Pit chance by lap" preserveAspectRatio="none"><clipPath id="so-far"><rect height="100" /></clipPath><g class="whole"></g><g class="past" clip-path="url(#so-far)"></g></svg>
+      <div class="axis" aria-hidden="true"><span>Lap 1</span><span>Lap {race.laps}</span></div>
+    </figure>}
+  </div>
+</race-replay>
+
+<script>
+  import '../scripts/replay';
+</script>
+
+<style is:global>
+  race-replay { display: block; }
+  race-replay { --beat: 180ms; }
+  race-replay[data-playing] { --beat: 650ms; }
+  race-replay .controls { display: flex; align-items: center; gap: var(--s2); padding-bottom: var(--s1); }
+  race-replay .play { min-width: 6rem; }
+  /* Yellow under the slider: laps behind a safety car. */
+  race-replay .slider { position: relative; flex: 1; display: flex; }
+  race-replay .slider::after { content: ''; position: absolute; inset: auto 0.5rem 0.25rem; height: 0.3rem; background: var(--neutral, none); pointer-events: none; }
+  race-replay input[type='range'] { width: 100%; height: 2.75rem; margin: 0; accent-color: var(--ink); cursor: pointer; }
+  /* Always there and always the same height, so a safety car changes its colour and moves nothing. */
+  race-replay .status { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); height: 3rem; margin-bottom: 2px; padding-inline: 0.75rem; background: var(--paper); transition: background-color var(--move), color var(--move); }
+  race-replay .status[data-flag] { background: var(--flag); color: var(--on-flag); }
+  race-replay .lapcount { font: 800 1.75rem/1 var(--tight); white-space: nowrap; }
+  race-replay .flag { font-weight: 700; text-align: right; line-height: 1.2; opacity: 0; transform: translateX(1.5rem); transition: opacity var(--move), transform var(--move) var(--ease); }
+  race-replay .status[data-flag] .flag { opacity: 1; transform: none; }
+
+  race-replay .stage { display: grid; gap: var(--s3); align-items: start; }
+  race-replay .sheet { background: var(--paper); min-width: 0; }
+  race-replay .row {
+    display: grid; align-items: center; column-gap: 0.75rem; width: 100%;
+    grid-template-columns: 1.75rem 4rem 4.25rem minmax(0, 1fr) 4rem;
+    padding: 0 0 0 0.75rem;
+  }
+  race-replay .gap { display: none; }
+  race-replay .head { padding-block: 0.6rem; color: var(--muted); font-size: 0.9375rem; font-weight: 600; border-bottom: 1px solid var(--rule); }
+  race-replay .head .chance { text-align: right; padding-right: 0.75rem; line-height: 1.15; }
+  race-replay .loading { padding: var(--s3) 0.9rem; min-height: 38rem; color: var(--muted); }
+  race-replay .rows li { position: relative; background: var(--paper); }
+  race-replay .rows button {
+    min-height: 2.25rem; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none;
+    color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+  race-replay .rows button:hover { background: var(--hover); }
+  race-replay .rows button:focus-visible { outline: 3px solid var(--call-ink); outline-offset: -3px; }
+  race-replay .rows button[aria-pressed='true'] { background: var(--sheet); box-shadow: inset 0.25rem 0 0 var(--ink); }
+  race-replay .p { text-align: right; font-weight: 600; }
+  race-replay .code { font: 800 1.375rem/1 var(--tight); white-space: nowrap; }
+  race-replay .gap { color: var(--muted); text-align: right; font-size: 0.9375rem; }
+  race-replay .rubber { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9375rem; }
+  /* Thin on dark, where alerts are red too: only a full cell means "stop coming". */
+  race-replay .track { display: block; height: var(--track, 0.75rem); position: relative; }
+  race-replay .head .track { height: auto; }
+  race-replay .track svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  race-replay .track .done { clip-path: inset(0 calc(100% - var(--done, 0%)) 0 0); transition: clip-path var(--beat) linear; }
+  race-replay .track .later { opacity: 0; transition: opacity var(--move); }
+  race-replay[data-future] .track .later { opacity: 0.4; }
+  race-replay .chance { justify-self: stretch; text-align: right; }
+  race-replay .rows .chance { align-self: stretch; display: grid; place-items: center end; padding-inline: 0.75rem; font: 800 1.25rem/1 var(--tight); transition: background-color var(--move), color var(--move); }
+  race-replay .rows .chance.call { background: var(--call); color: #fff; }
+  race-replay .rows .chance.quiet { color: var(--muted); font: 400 0.9375rem/1 var(--body); }
+  race-replay .spoiler { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding-inline: 0.9rem; cursor: pointer; }
+  race-replay .spoiler input { width: 1.15rem; height: 1.15rem; accent-color: var(--ink); }
+
+  /* The board a crew holds over the pit wall: black, railed, slot-in plates. */
+  race-replay .board { background: var(--board); color: #f4f7f8; font-family: var(--tight); font-weight: 900; line-height: 0.86; padding: 0.5rem; }
+  race-replay .plate { padding: 0.75rem 0.75rem 0.5rem; border-bottom: 0.25rem solid var(--board-rail); }
+  race-replay .plate:last-child { border-bottom: 0; }
+  race-replay .b-code { font-size: clamp(5rem, 11vw, 8rem); }
+  race-replay .b-two { display: flex; justify-content: space-between; font-size: 4rem; }
+  race-replay .b-call { font-size: 4rem; white-space: nowrap; transition: background-color var(--move); }
+  race-replay .b-call.call { background: var(--call); }
+  race-replay .notes { padding-top: var(--s2); display: grid; gap: 0.6rem; }
+  race-replay .n-main { font-weight: 700; }
+  race-replay .option { display: inline-flex; align-items: center; gap: 0.3rem; margin-right: 0.7rem; vertical-align: middle; }
+
+  race-replay .curve { background: var(--paper); padding: 0.9rem; min-width: 0; }
+  race-replay .curve figcaption { font-weight: 600; padding-bottom: 0.5rem; }
+  race-replay .curve svg { display: block; width: 100%; height: 9rem; cursor: pointer; overflow: visible; }
+  race-replay #so-far rect { transition: width var(--beat) linear; }
+  race-replay .axis { display: flex; justify-content: space-between; padding-top: 0.35rem; color: var(--muted); font-size: 0.9375rem; }
+
+  @media (max-width: 47.99rem) {
+    /* The board stays by the slider; the notes go below the table, where their length moves nothing. */
+    race-replay .side { display: contents; }
+    race-replay .board { order: -1; }
+    race-replay .notes { order: 1; padding-top: 0; }
+    race-replay .curve { order: 2; }
+    race-replay .plate { padding: 0.45rem 0.6rem 0.25rem; }
+    race-replay .board { display: grid; grid-template-columns: auto 1fr; }
+    race-replay .b-code { grid-row: span 2; font-size: 5.5rem; border-bottom: 0; border-right: 0.25rem solid var(--board-rail); }
+    race-replay .b-two, race-replay .b-call { font-size: 2.5rem; }
+    race-replay .loading { min-height: 30rem; }
+    race-replay .flag { font-size: 0.9375rem; }
+  }
+  @media (min-width: 48rem) {
+    race-replay .stage { grid-template-columns: minmax(0, 1fr) 19rem; }
+    race-replay .side { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: calc(var(--stuck, 0px) + var(--s2)); }
+    race-replay .curve { grid-column: 1; }
+    race-replay .row { grid-template-columns: 1.75rem 4rem 4.5rem 4.25rem minmax(0, 1fr) 5.75rem; }
+    race-replay .gap { display: block; }
+  }
+  @media (min-width: 70rem) { race-replay .stage { grid-template-columns: minmax(0, 1fr) 22rem; } }
+</style>

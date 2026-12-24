@@ -1,0 +1,95 @@
+---
+import { count, url } from '../../lib/format';
+import type { Race, RaceDetail, RaceSummary, Stint } from '../../lib/types';
+import TyreSet from './TyreSet.astro';
+interface Props { race: Race; detail: RaceDetail; others: RaceSummary[]; window: number; alert: number }
+const { race, detail, others, window: ahead, alert } = Astro.props;
+
+const names = new Map(race.drivers.map((d) => [d.code, d.name]));
+const plans = new Map<string, { plan: Stint[]; cars: typeof race.drivers }>();
+for (const d of race.drivers) {
+  if (!/^\d+$/.test(d.classified)) continue;
+  const key = d.plan.map(([t]) => t).join('');
+  const row = plans.get(key) ?? { plan: d.plan.map(([t]) => [t, 0] as Stint), cars: [] };
+  row.cars.push(d);
+  plans.set(key, row);
+}
+const used = [...plans.values()].sort((a, b) => b.cars.length - a.cars.length || a.cars[0].finish! - b.cars[0].finish!);
+const { battles } = detail;
+const worked = battles.filter((b) => b.worked).length;
+---
+<section id="strategy">
+  <h2>Strategy</h2>
+
+  {race.scored && <figure>
+    <figcaption>
+      <h3>Pit chance on every lap</h3>
+      <p>Chance of a stop in the next {ahead} laps. A good call reaches the alert colour <i class="c5 mark"></i> just before a stop <i class="stop mark"></i>. Select a row to follow that driver on the whole page.</p>
+    </figcaption>
+    <div class="panel">
+      <div data-chart="chance" style={`--rows:${race.drivers.length}`}></div>
+      <ul class="key" aria-label="Colours">
+        <li><i class="c1"></i>Under 5%</li><li><i class="c2"></i>5 to 9%</li><li><i class="c3"></i>10 to 14%</li><li><i class="c4"></i>15 to {alert - 1}%</li><li><i class="c5"></i>{alert}% or more, an alert</li><li><i class="stop"></i>Stop</li>
+      </ul>
+    </div>
+  </figure>}
+
+  {race.tyreData && <div>
+    <h3>Tyre plans of the cars that finished</h3>
+    <div class="table-scroll">
+      <table>
+        <caption class="visually-hidden">Tyre plans</caption>
+        <thead><tr><th>Tyres, in order</th><th class="num">Cars</th><th>Drivers and finishing places</th></tr></thead>
+        <tbody>{used.map((u) => (
+          <tr>
+            <td><TyreSet plan={u.plan} laps={false} /></td>
+            <td class="num">{u.cars.length}</td>
+            <td class="long">{u.cars.map((c) => `${c.code} P${c.finish}`).join(', ')}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </div>}
+
+  {race.tyreData && !race.wet && <div>
+    <h3>Undercuts and overcuts</h3>
+    {battles.length ? <>
+      <p>{battles.length === 1 ? 'One pair ran' : `${battles.length} pairs ran`} within three seconds of each other and stopped within four laps. The chasing car {battles.length === 1 ? (worked ? 'got past' : 'stayed behind') : `got past ${worked === 0 ? 'in none of them' : count(worked, 'time')}`}. <a href={url('glossary/')}>What the words mean</a></p>
+      <div class="table-scroll">
+        <table>
+          <caption class="visually-hidden">Undercuts and overcuts</caption>
+          <thead><tr><th>Move</th><th>Chasing car</th><th>Car ahead</th><th class="num">Fighting for</th><th class="num">Gap before</th><th>After both stops</th></tr></thead>
+          <tbody>{battles.map((b) => (
+            <tr>
+              <td>{b.kind === 'undercut' ? 'Undercut' : 'Overcut'}</td>
+              <td class="name">{names.get(b.chaser)}, lap {b.chaserLap}</td>
+              <td class="name">{names.get(b.target)}, lap {b.targetLap}</td>
+              <td class="num">P{b.place}</td>
+              <td class="num">{b.before.toFixed(1)} s</td>
+              <td>{b.worked ? <strong>Got past, {b.after.toFixed(1)} s ahead</strong> : `Still behind, by ${Math.abs(b.after).toFixed(1)} s`}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </> : <p>No two cars that ran within three seconds of each other stopped within four laps under green flags.</p>}
+  </div>}
+
+  {others.length > 1 && <div>
+    <h3>{race.track} over the years</h3>
+    <div class="table-scroll">
+      <table>
+        <caption class="visually-hidden">Earlier races at this track</caption>
+        <thead><tr><th>Year</th><th>Winner</th><th>Winning tyres</th><th class="num">Stops per finisher</th><th class="num">Laps under safety car</th></tr></thead>
+        <tbody>{others.map((r) => (
+          <tr aria-current={r.slug === race.slug ? 'true' : undefined}>
+            <td>{r.slug === race.slug ? <strong>{r.year}, this race</strong> : <a href={url(`races/${r.slug}/`)}>{r.year}</a>}{r.wet && ', wet'}</td>
+            <td class="name">{r.winner}</td>
+            <td>{r.winnerPlan ? <TyreSet plan={r.winnerPlan} /> : 'No tyre data'}</td>
+            <td class="num">{r.perCar?.toFixed(1)}</td>
+            <td class="num">{r.laps <= 5 ? r.laps : r.neutral}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </div>}
+</section>

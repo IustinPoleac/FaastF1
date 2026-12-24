@@ -1,0 +1,38 @@
+version: 2
+
+models:
+  - name: f1_race_features
+    description: >
+      Production feature table joining lap data, race results, and derived
+      engineering columns. This is the primary input for ML training and
+      historical analysis. Built by dbt from raw.laps + raw.race_results.
+    columns:
+      - name: lap_key
+        description: "Surrogate key inherited from stg_laps"
+        tests: [not_null, unique]
+      - name: year
+        tests: [not_null]
+      - name: event_name
+        tests: [not_null]
+      - name: driver
+        tests: [not_null]
+      - name: lap_number
+        tests: [not_null]
+      - name: compound
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['SOFT', 'MEDIUM', 'HARD', 'INTERMEDIATE', 'WET', 'UNKNOWN']
+      - name: tyre_age
+        tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 60
+      - name: fuel_load
+        tests:
+          - dbt_utils.accepted_range:
+              min_value: 0
+              max_value: 115
+      - name: pit_on_next_lap
+        tests: [not_null]

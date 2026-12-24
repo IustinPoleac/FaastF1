@@ -4,8 +4,10 @@
 # Pit stop prediction
 # ---------------------------------------------------------------------------
 PIT_WINDOW = 3               # predict pit within next N laps
-SHAP_SAMPLE_SIZE = 300       # max rows sampled for SHAP explanations
-PIT_DECISION_THRESHOLD = 0.75  # probability above which "PIT NOW" is signalled
+# Probability above which "PIT NOW" is signalled. Chosen to maximise F1 on 2023 to
+# 2025, each season scored by a model of the seasons before it. Only about 1 lap
+# in 12 is followed by a stop, so 25% already means three times the normal risk.
+PIT_DECISION_THRESHOLD = 0.25
 
 # ---------------------------------------------------------------------------
 # Strategic labeling thresholds
@@ -14,13 +16,12 @@ UNDERCUT_GAP_S = 2.5     # gap to car ahead (s) below which undercut is viable
 UNDERCUT_MIN_LAP = 10    # earliest lap on which an undercut opportunity is flagged
 PRESSURE_GAP_S = 1.5     # gap from car behind (s) that signals under-pressure
 DEG_CLIFF_MULT = 2.0     # deg rate multiple of compound median that flags a cliff
-OVERCUT_GAP_JUMP_S = 20  # gap-ahead jump (s) that indicates a rival has pitted
+OVERCUT_GAP_JUMP_S = 15  # gap-ahead jump (s) that indicates a rival has pitted
 
 # ---------------------------------------------------------------------------
 # Fuel / tyre model
 # ---------------------------------------------------------------------------
 FUEL_START_KG = 110.0    # estimated fuel at race start (kg)
-FUEL_BURN_PER_LAP = 1.6  # estimated fuel burn per lap (kg/lap)
 
 # ---------------------------------------------------------------------------
 # Kalman filter
@@ -30,13 +31,12 @@ KF_CLIFF_THRESHOLD = 0.08  # s/lap step in KF deg rate that signals a cliff
 # ---------------------------------------------------------------------------
 # Model training splits
 # ---------------------------------------------------------------------------
-TRAIN_YEARS = [2021, 2022, 2023]
-TEST_YEARS = [2024]
-CONFORMAL_CAL_FRAC = 0.15  # fraction of training data held for conformal calibration
+TRAIN_YEARS = [2021, 2022, 2023, 2024, 2025]
+TEST_YEARS = [2026]        # never used for fitting, tuning or calibration
 
 # ---------------------------------------------------------------------------
-# Circuit-specific tyre degradation multipliers (relative to baseline 1.0)
-# Higher = more aggressive degradation at that circuit.
+# Circuit tyre-wear multipliers, relative to 1.0. These are hand-set estimates
+# used only for stint-length hints in the interface; the models do not use them.
 # ---------------------------------------------------------------------------
 CIRCUIT_DEG_MULTIPLIERS: dict[str, float] = {
     "Bahrain Grand Prix": 1.35,
@@ -63,4 +63,9 @@ CIRCUIT_DEG_MULTIPLIERS: dict[str, float] = {
     "Las Vegas Grand Prix": 0.80,
     "Qatar Grand Prix": 1.40,
     "Abu Dhabi Grand Prix": 1.00,
+}
+
+# Rough maximum useful stint per compound at a circuit multiplier of 1.0.
+COMPOUND_MAX_STINT_LAPS: dict[str, int] = {
+    "SOFT": 22, "MEDIUM": 35, "HARD": 50, "INTERMEDIATE": 40, "WET": 30,
 }

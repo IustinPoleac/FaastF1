@@ -12,23 +12,23 @@ streamlit==1.56.0
 
 # F1 data + storage
 fastf1==3.8.2
+requests==2.34.2
 pyarrow==24.0.0
 
 # Numerics + data
 numpy==2.4.3
 pandas==2.3.3
 scikit-learn==1.8.0
+scipy==1.18.1
 
 # Models
 xgboost==3.2.0
-# torch>=2.6 required: hardens the torch.load default to weights_only=True,
-# closing the pickle code-exec vector on model checkpoints (see pitstop_lstm.load).
-torch==2.11.0
-shap==0.51.0
+# The optional neural network needs torch: requirements-lstm.txt
 
 # Charts
 plotly==6.7.0
 
-# Optional legacy alternate UI (kept for reference, not used by the active app)
-# dash>=2.18,<5
-# dash-bootstrap-components>=1.6,<3
+# Transitive dependency security pins
+# msgpack: pulled in transitively; pinned to the patched release for
+# GHSA-6v7p-g79w-8964 (use-after-free DoS on Unpacker reuse, fixed in 1.2.1).
+msgpack==1.2.1

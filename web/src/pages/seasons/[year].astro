@@ -1,0 +1,150 @@
+---
+import Base from '../../layouts/Base.astro';
+import { seasons } from '../../lib/data';
+import { count, signed, url } from '../../lib/format';
+import type { Season } from '../../lib/types';
+
+export const getStaticPaths = () => seasons.map((season) => ({ params: { year: String(season.year) }, props: { season } }));
+interface Props { season: Season }
+const { season } = Astro.props;
+const { drivers, teams, rounds, duels, year } = season;
+const [first, second] = drivers;
+const names = new Map(drivers.map((d) => [d.code, d.name]));
+const last5 = (d: Season['drivers'][number]) => d.perRace.slice(-5).reduce((a, b) => a + b, 0);
+const short = (name: string) => name.replace(/ Grand Prix.*/, '');
+const cell = (f: number | string | null) => (f === null ? '' : typeof f === 'number' ? (f === 1 ? 'win' : f <= 3 ? 'podium' : f <= 10 ? 'points' : '') : 'out');
+const OUT: Record<string, string> = { R: 'Ret', D: 'DSQ', W: 'DNS', F: 'DNS', N: 'NC', E: 'Exc' };
+const WHY: Record<string, string> = { R: 'retired', D: 'disqualified', W: 'did not start', F: 'did not start', N: 'not classified', E: 'excluded' };
+const done = season.complete ? '' : ` after ${rounds.length} races`;
+---
+<Base title={`${year} season: standings and results`} description={`Formula 1 ${year}: drivers' and constructors' standings, points race by race, every result and the teammate battles.`}>
+  <div class="wrap page">
+    <h1>{year} season</h1>
+    <p class="lead">
+      {season.complete ? `${first.name} won the title` : `${first.name} leads${done}`} with {first.points} points, {first.points - second.points} more than {second.name}, and {count(first.wins, 'win')}.{' '}
+      {teams[0].name} {season.complete ? 'won' : 'lead'} the constructors' championship with {teams[0].points}.
+    </p>
+    <nav class="years" aria-label="Seasons">{seasons.map((s) => <a href={url(`seasons/${s.year}/`)} aria-current={s === season || s.year === year ? 'page' : undefined}>{s.year}</a>)}</nav>
+
+    <section>
+      <div class="split"><h2>Points through the season</h2>
+        <label class="follow">Follow <select>{drivers.map((d) => <option value={d.code}>{d.name}</option>)}</select></label>
+      </div>
+      <div class="panel"><season-points style="display:block"><div data-chart="points" style="min-height:420px"></div></season-points></div>
+    </section>
+
+    <section>
+      <h2>Drivers</h2>
+      <div class="table-scroll">
+        <table>
+          <caption class="visually-hidden">Drivers' standings</caption>
+          <thead><tr>
+            <th class="num">Pos</th><th>Driver</th><th>Team</th><th class="num">Points</th><th class="num">Last 5 races</th><th class="num">Wins</th><th class="num">Podiums</th><th class="num">Poles</th>
+            <th class="num">Scored in</th><th class="num">Average grid</th><th class="num">Average finish</th><th class="num">Places gained</th><th class="num">Retired</th>
+          </tr></thead>
+          <tbody>{drivers.map((d, i) => (
+            <tr data-code={d.code}>
+              <td class="num">{i + 1}</td>
+              <td class="name"><span class="swatch" style={`--team:${d.color}`}></span>{d.name}</td>
+              <td>{d.team}</td>
+              <td class="num"><strong>{d.points}</strong></td>
+              <td class="num">{last5(d)}</td>
+              <td class="num">{d.wins || ''}</td><td class="num">{d.podiums || ''}</td><td class="num">{d.poles || ''}</td>
+              <td class="num">{d.scored} of {d.races}</td>
+              <td class="num">{d.avgGrid?.toFixed(1)}</td><td class="num">{d.avgFinish?.toFixed(1)}</td>
+              <td class="num">{signed(d.gained)}</td><td class="num">{d.retired || ''}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p class="muted note">Points include sprints. Everything else counts Grands Prix only. Average finish and places gained leave out races the driver did not finish.</p>
+    </section>
+
+    <section>
+      <h2>Constructors</h2>
+      <div class="table-scroll">
+        <table>
+          <caption class="visually-hidden">Constructors' standings</caption>
+          <thead><tr><th class="num">Pos</th><th>Team</th><th class="num">Points</th><th class="num">Wins</th><th class="num">Podiums</th><th>Drivers</th></tr></thead>
+          <tbody>{teams.map((t, i) => (
+            <tr>
+              <td class="num">{i + 1}</td>
+              <td class="name"><span class="swatch" style={`--team:${t.color}`}></span>{t.name}</td>
+              <td class="num"><strong>{t.points}</strong></td>
+              <td class="num">{t.wins || ''}</td><td class="num">{t.podiums || ''}</td>
+              <td>{t.drivers.map((c) => names.get(c)).join(', ')}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Every result</h2>
+      <p>Finishing places: <b class="chip win">win</b> <b class="chip podium">podium</b> <b class="chip points">top ten</b>. Select a race to open its replay.</p>
+      <div class="table-scroll">
+        <table class="grid">
+          <caption class="visually-hidden">Finishing place of every driver in every race</caption>
+          <thead><tr><th>Driver</th>{rounds.map((r) => <th scope="col">{r.slug ? <a href={url(`races/${r.slug}/`)}>{short(r.name)}</a> : short(r.name)}</th>)}</tr></thead>
+          <tbody>{drivers.map((d) => (
+            <tr data-code={d.code}>
+              <th scope="row" title={d.name}>{d.code}</th>
+              {d.finishes.map((f, i) => (
+                <td class={cell(f)} title={`${d.name}, ${rounds[i].name}: ${f === null ? 'did not take part' : typeof f === 'number' ? `P${f}` : WHY[f] ?? 'out'}, ${count(d.perRace[i], 'point')}`}>{typeof f === 'string' ? OUT[f] ?? f : f}</td>
+              ))}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section>
+      <h2>Teammates</h2>
+      <p>Only weekends both drivers raced for the team. A race counts when both finished.</p>
+      <div class="table-scroll">
+        <table>
+          <caption class="visually-hidden">Teammate comparison</caption>
+          <thead><tr><th>Team</th><th>Drivers</th><th class="num">Races together</th><th class="num">Ahead in the race</th><th class="num">Ahead in qualifying</th><th class="num">Points</th></tr></thead>
+          <tbody>{duels.map((d) => (
+            <tr>
+              <td>{d.team}</td>
+              <td class="name">{names.get(d.drivers[0])} and {names.get(d.drivers[1])}</td>
+              <td class="num">{d.shared}</td>
+              <td class="num">{d.race.join(' to ')}</td><td class="num">{d.quali.join(' to ')}</td><td class="num">{d.points.join(' to ')}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+  <script type="application/json" id="season-data" is:inline set:html={JSON.stringify({ rounds: rounds.map((r) => ({ name: r.name })), drivers: drivers.map(({ code, name, points, perRace }) => ({ code, name, points, perRace })) }).replace(/</g, '\\u003c')} />
+</Base>
+
+<script>
+  import '../../scripts/season';
+</script>
+
+<style>
+  .page { padding-block: var(--s3) var(--s5); display: grid; gap: var(--s3); }
+  .page > *, section > * { min-width: 0; }
+  .lead { max-width: 72ch; }
+  section { display: grid; gap: var(--s2); padding-top: var(--s4); min-width: 0; }
+  .split { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: var(--s1) var(--s3); }
+  .follow { display: flex; align-items: center; gap: 0.6rem; font-weight: 600; }
+  .note { max-width: 72ch; }
+  td, th { white-space: nowrap; }
+  .name { font-weight: 600; }
+  [data-picked] > * { background: var(--sheet); }
+
+  .grid { border-collapse: separate; border-spacing: 2px; }
+  .grid td, .grid th { padding: 0.25rem 0.3rem; border: 0; text-align: center; min-width: 2.5rem; }
+  .grid tbody th { position: sticky; left: 0; background: var(--paper); font: 800 1.125rem/1 var(--tight); color: var(--ink); text-align: left; }
+  .grid thead th { vertical-align: bottom; }
+  .grid thead a { writing-mode: vertical-rl; transform: rotate(180deg); text-align: left; }
+  .grid .win, .chip.win { background: var(--win); color: var(--on-win); font-weight: 700; }
+  .grid .podium, .chip.podium { background: var(--podium); color: var(--on-podium); font-weight: 700; }
+  .grid .points, .chip.points { background: var(--points); }
+  .chip { padding: 0.1rem 0.5rem; }
+  .grid .out { color: var(--muted); font-size: 0.875rem; }
+  .grid [data-picked] td:not([class]) { background: none; }
+</style>

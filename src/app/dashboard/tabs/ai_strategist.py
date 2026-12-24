@@ -11,12 +11,16 @@ Requires: ANTHROPIC_API_KEY env var + pip install -r requirements-agent.txt
 
 from __future__ import annotations
 
+import logging
 import os
 
 import streamlit as st
 
 from ..session import SessionData
 from ..theme import COLORS
+
+
+log = logging.getLogger(__name__)
 
 
 def render(state: dict, data: SessionData, feat_view) -> None:
@@ -71,7 +75,7 @@ def _render_agent_tab(state: dict, data: SessionData, feat_view) -> None:
                     )
                     extra_docs.append(doc)
                 except Exception:
-                    pass
+                    log.exception("Race summary failed")
 
             st.session_state["agent_retriever"] = build_retriever(extra_docs)
 
@@ -116,23 +120,22 @@ def _render_agent_tab(state: dict, data: SessionData, feat_view) -> None:
                 # Pull prediction from the loaded models
                 try:
                     from src.app.dashboard.models import load_xgb_binary, load_xgb_multi
-                    from src.data.processor import get_feature_columns
+                    from src.data.processor import prepare_X_y
                     from src.models.pitstop import predict_with_uncertainty, COMPOUND_NAMES
                     from src.agent.documents import build_prediction_context
-                    import numpy as np
 
-                    feat_cols = get_feature_columns()
                     xgb_binary = load_xgb_binary()
                     xgb_multi = load_xgb_multi()
-                    if xgb_binary is not None and xgb_multi is not None:
-                        available = [c for c in feat_cols if c in drv_df.columns]
-                        X = drv_df.tail(1)[available].reindex(columns=feat_cols, fill_value=0).values
+                    if driver != "All" and xgb_binary is not None and xgb_multi is not None:
+                        X, _, _ = prepare_X_y(drv_df.sort_values("LapNumber").tail(1))
                         bin_out = predict_with_uncertainty(xgb_binary, X, mode="binary")
                         multi_out = predict_with_uncertainty(xgb_multi, X, mode="multi")
                         pit_prob = float(bin_out["probs"][0, 1])
-                        compound_rec = COMPOUND_NAMES.get(int(multi_out["pred_class"][0]), "?")
+                        compound_rec = COMPOUND_NAMES[int(multi_out["probs"][0, 1:].argmax()) + 1]
                         confidence = float(bin_out["confidence"][0])
                         pred_set = [COMPOUND_NAMES.get(i, str(i)) for i in multi_out["pred_set"][0]]
+                        if bool(last.get("WetRace", False)):  # the tyre model only covers dry races
+                            compound_rec, pred_set = "unknown, it rained in this race", []
                         prediction_context = build_prediction_context(
                             driver=driver, lap=lap, compound=compound,
                             tyre_age=tyre_age, pit_prob=pit_prob,
@@ -140,9 +143,9 @@ def _render_agent_tab(state: dict, data: SessionData, feat_view) -> None:
                             pred_set=pred_set,
                         )
                 except Exception:
-                    pass
+                    log.exception("Prediction context failed")
         except Exception:
-            pass
+            log.exception("Race context failed")
 
     # --- Prediction summary card ---
     if prediction_context:

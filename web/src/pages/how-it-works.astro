@@ -1,0 +1,93 @@
+---
+import Base from '../layouts/Base.astro';
+import Reliability from '../components/Reliability.astro';
+import { model, races, testSeason as t } from '../lib/data';
+import { percent, url } from '../lib/format';
+const find = (slug: string) => races.find((r) => r.slug === slug);
+const qatar = find('2025-qatar'), monaco = find('2025-monaco');
+const s25 = model.seasons.find((s) => s.year === 2025);
+const s26 = model.seasons.find((s) => s.year === 2026);
+const most = Math.max(...model.reasons.map(([, v]) => v));
+---
+<Base title="How it works" description="What the pit stop model predicts, how it was tested on races it had never seen, and where it fails.">
+  <div class="wrap page">
+    <h1>How it works</h1>
+    <div class="cols">
+      <div class="prose">
+        <h2>The question</h2>
+        <p>At the end of every lap, the model answers one question for each driver: will this car stop for new tyres in the next {model.window} laps? In dry races, a second model estimates which tyre would go on.</p>
+        <p>It is trained on what teams did, so it predicts their habits. A stop it did not expect may have been a mistake, or the smartest call of the race.</p>
+
+        <h2>What it looks at</h2>
+        <p>Tyre type and age, how much pace the tyres have lost, laps left, stops already made, whether the driver still has to use a second tyre type, gaps to the cars around and their tyres, how old this tyre was when others gave up on it, how many rivals are stopping, and safety cars. In the rain it follows who has changed to wet or dry tyres, and which kind is faster.</p>
+        <p>It only knows what a pit wall would know 25 seconds after the car crosses the line. A safety car that comes out later does not count, even if the race file marks it on that lap.</p>
+        <p>The pace loss comes from a filter that separates tyre wear from the car getting lighter as it burns fuel, because the second hides part of the first.</p>
+
+        <h2>How it was tested</h2>
+        <p>Every race on this site was predicted by a model trained only on the races before it, so the model is trained again for each race. The first season, 2021, has no predictions, because there was nothing to learn from yet.</p>
+        <p>The {percent(model.threshold)} alert level was chosen on 2023 to 2025. That makes 2026 the cleanest test, and the hardest, because the cars changed completely.{s25 && s26 && <> In dry races it flagged {percent(s26.stops_flagged / s26.stops)} of the stops, against {percent(s25.stops_flagged / s25.stops)} in 2025.</>}</p>
+      </div>
+      <Reliability season={t} />
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <caption class="visually-hidden">Test results by season</caption>
+        <thead><tr><th>Season</th><th class="num">Dry races</th><th class="num">Stops flagged</th><th class="num">Alerts right</th><th class="num">Within 6 laps</th><th class="num">Average lap</th><th class="num">Wet races</th><th class="num">Wet stops flagged</th><th class="num">Wet alerts right</th></tr></thead>
+        <tbody>
+          {model.seasons.map((s) => (
+            <tr>
+              <td><strong>{s.year}</strong></td>
+              <td class="num">{s.races}</td>
+              <td class="num">{s.stops_flagged} of {s.stops} ({percent(s.stops_flagged / s.stops)})</td>
+              <td class="num">{percent(s.precision)}</td>
+              <td class="num">{percent(s.within_6_laps)}</td>
+              <td class="num">{percent(s.base_rate)}</td>
+              <td class="num">{s.wet?.races ?? 0}</td>
+              <td class="num">{s.wet ? `${s.wet.stops_flagged} of ${s.wet.stops} (${percent(s.wet.stops_flagged / s.wet.stops)})` : ''}</td>
+              <td class="num">{s.wet ? percent(s.wet.precision) : ''}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="muted note">"Alerts right" counts the laps with an alert that were followed by a stop within {model.window} laps, and "within 6 laps" those followed a little later. "Average lap" is how often a stop follows within {model.window} laps when you pick any dry lap at random. The alert level was chosen on 2023 to 2025, so those results are slightly flattering. In 2022 the model had little to learn from.</p>
+
+    <div class="weights">
+      <div class="prose">
+        <h2>What moves the number</h2>
+        <p>How much each kind of information pushes the pit chance up or down, on an average lap. The page of a race names the two or three that matter most for one driver on one lap.</p>
+      </div>
+      <ul>{model.reasons.map(([name, share]) => (
+        <li><span>{name.charAt(0).toUpperCase() + name.slice(1)}</span><i style={`width:${(share / most) * 100}%`}></i><b>{share}%</b></li>
+      ))}</ul>
+    </div>
+
+    <div class="prose">
+      <h2>Where it fails</h2>
+      <p><strong>One-off rules.</strong> In 2025, each set of tyres in Qatar was limited to 25 laps, and Monaco required two stops. The model knew neither. It flagged {qatar?.flagged} of {qatar?.scoredStops} stops in <a href={url('races/2025-qatar/')}>Qatar</a> and {monaco?.flagged} of {monaco?.scoredStops} in <a href={url('races/2025-monaco/')}>Monaco</a>.</p>
+      <p><strong>Overconfidence.</strong> Above about 30% the figures run a little high, as the chart shows. Read them as "more likely than usual", not as exact odds.</p>
+      <p><strong>Surprises.</strong> Nobody can see a safety car or a puncture coming three laps early.</p>
+      <p><strong>Rain.</strong> Stops then follow the weather, and the model only notices it once other drivers change tyres or lap times move. It misses about half of them. It does not say which tyre goes on, because in the rain it guessed worse than always picking the intermediate.</p>
+
+      <h2>Where the data comes from</h2>
+      <p>Lap times, tyres and gaps come from Formula 1's timing feed. Races up to Canada 2026 were collected with <a href="https://docs.fastf1.dev/">FastF1</a>. In October 2026 Formula 1 put that archive behind a login, so later races come from <a href="https://openf1.org/">OpenF1</a>, which records the same feed. Results, qualifying and standings come from <a href="https://github.com/jolpica/jolpica-f1">Jolpica</a>.</p>
+      <p>The track shapes and overtakes come from the cars' own positions, which OpenF1 records about four times a second. A pass is placed where one car goes by the other on the lap. Places won in the pits, on the opening lap, around safety cars or from a broken-down car do not count. Corner numbers come from <a href="https://multiviewer.app/">MultiViewer</a>.</p>
+      <p>When the feed lost the tyre data for a race, that race is marked and has no predictions. Car positions exist from 2023 on, so older races have a track but no overtakes.</p>
+    </div>
+  </div>
+</Base>
+<style>
+  .page { padding-block: var(--s3) var(--s5); display: grid; gap: var(--s4); }
+  .page > * { min-width: 0; }
+  .cols { display: grid; gap: var(--s4) var(--s5); align-items: end; }
+  .note { max-width: 66ch; margin-top: calc(var(--s2) * -1); }
+  td { white-space: nowrap; }
+  .weights { display: grid; gap: var(--s3) var(--s5); align-items: start; padding-top: var(--s4); }
+  .weights ul { background: var(--paper); padding: var(--s2) var(--s3); }
+  .weights li { display: grid; grid-template-columns: 11rem 1fr 3rem; align-items: center; gap: 0.75rem; min-height: 2.1rem; }
+  .weights i { height: 0.8rem; background: var(--ink); }
+  .weights b { text-align: right; }
+  @media (max-width: 32rem) { .weights li { grid-template-columns: 8.5rem 1fr 2.5rem; } }
+  @media (min-width: 60rem) { .cols { grid-template-columns: 1fr 28rem; } .weights { grid-template-columns: 1fr 1.2fr; } }
+</style>

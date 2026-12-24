@@ -1,0 +1,13 @@
+# Orchestration + warehouse dependencies.
+# Install separately from the main requirements to keep the Streamlit app
+# image lean: pip install -r requirements-pipeline.txt
+#
+# Prefect 3.x — orchestration and scheduling
+prefect>=3.2,<4
+# DuckDB — local analytical warehouse (no server needed)
+duckdb>=1.0,<2
+# dbt with DuckDB adapter — SQL transformation layer
+dbt-core>=1.8,<2
+dbt-duckdb>=1.8,<2
+# HTTP client for Jolpica (Ergast) API calls
+requests>=2.32,<3

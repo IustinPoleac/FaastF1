@@ -1,0 +1,52 @@
+---
+import { lapTime, median, TYRE_NAMES } from '../../lib/format';
+import type { Race, RaceDetail } from '../../lib/types';
+interface Props { race: Race; detail: RaceDetail }
+const { race, detail } = Astro.props;
+const rows = race.drivers.flatMap((d, k) => {
+  const { time, clean } = detail.drivers[k];
+  const laps = time.flatMap((t, i) => (t !== null && clean[i] === '1' ? [{ t, i }] : []));
+  if (!laps.length) return [];
+  const best = laps.reduce((a, b) => (b.t < a.t ? b : a));
+  return [{ d, best: best.t, lap: d.lap[best.i], tyre: d.tyre[best.i], typical: median(laps.map((l) => l.t))!, n: laps.length }];
+}).sort((a, b) => a.best - b.best);
+---
+<section id="pace">
+  <h2>Pace</h2>
+  <figure>
+    <figcaption>
+      <h3>Lap times against the field</h3>
+      <p>Each lap compared with the middle time of all cars on that lap. Blank laps were not clean: leaving the pits, a safety car, or the first lap.</p>
+    </figcaption>
+    <div class="panel">
+      <div data-chart="pace" style={`--rows:${race.drivers.length}`}></div>
+      <ul class="key" aria-label="Colours">
+        <li><i class="p1"></i>1.5 s or more faster</li><li><i class="p2"></i>0.75 s or more</li><li><i class="p3"></i>0.25 s or more</li><li><i class="p4"></i>Within 0.25 s</li><li><i class="p5"></i>0.25 s or more slower</li><li><i class="p6"></i>0.75 s or more</li><li><i class="p7"></i>1.5 s or more</li><li><i class="stop"></i>Stop</li>
+      </ul>
+    </div>
+  </figure>
+
+  <div>
+    <h3>Best laps</h3>
+    <div class="table-scroll">
+      <table>
+        <caption class="visually-hidden">Best and typical lap per driver</caption>
+        <thead><tr><th>Driver</th><th class="num">Best lap</th><th class="num">Gap</th><th class="num wide">Set on lap</th><th class="wide">Tyre</th><th class="num">Typical clean lap</th></tr></thead>
+        <tbody>{rows.map((r) => (
+          <tr>
+            <td class="name"><span class="swatch" style={`--team:${r.d.color}`}></span>{r.d.name}</td>
+            <td class="num">{lapTime(r.best)}</td>
+            <td class="num">{r === rows[0] ? '' : `+${(r.best - rows[0].best).toFixed(3)}`}</td>
+            <td class="num wide">{r.lap}</td>
+            <td class="wide">{r.tyre === '?' ? '' : <span class="cap">{TYRE_NAMES[r.tyre]}</span>}</td>
+            <td class="num">{lapTime(r.typical)}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  </div>
+</section>
+<style>
+  .cap { display: inline-block; }
+  .cap::first-letter { text-transform: uppercase; }
+</style>

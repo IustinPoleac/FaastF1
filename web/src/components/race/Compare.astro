@@ -1,0 +1,44 @@
+---
+import type { Race } from '../../lib/types';
+interface Props { race: Race }
+const { race } = Astro.props;
+const [a] = race.drivers;
+const b = race.drivers.find((d) => d.team === a.team && d !== a) ?? race.drivers[1];
+---
+<section id="compare" class="compare">
+  <h2>Compare two drivers</h2>
+  <div class="picks">
+    <label><i class="ink"></i><span class="visually-hidden">First driver</span>
+      <select>{race.drivers.map((d) => <option value={d.code} selected={d === a}>{d.name}</option>)}</select>
+    </label>
+    <label><i class="rival"></i><span class="visually-hidden">Second driver</span>
+      <select>{race.drivers.map((d) => <option value={d.code} selected={d === b}>{d.name}</option>)}</select>
+    </label>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <caption class="visually-hidden">Two drivers side by side</caption>
+      <thead><tr><td></td><th class="who-a" scope="col">{a.name}</th><th class="who-b" scope="col">{b.name}</th></tr></thead>
+      <tbody><tr><td>Loading</td><td></td><td></td></tr></tbody>
+    </table>
+  </div>
+  <figure>
+    <figcaption><h3>Gap between them</h3><p>Vertical lines are stops, in each driver's colour.</p></figcaption>
+    <div class="panel"><div data-chart="gap"></div></div>
+  </figure>
+  <figure>
+    <figcaption><h3>Lap times</h3><p>Clean laps only.</p></figcaption>
+    <div class="panel"><div data-chart="laps"></div></div>
+  </figure>
+</section>
+<style>
+  .picks { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); }
+  label { display: flex; align-items: center; gap: 0.6rem; }
+  i { width: 1.5rem; height: 0.3rem; }
+  .ink { background: var(--ink); }
+  .rival { background: var(--rival); }
+  .compare table { table-layout: fixed; }
+  .compare :global(:is(td, th)) { white-space: normal; overflow-wrap: anywhere; }
+  .compare :global(tbody th) { font: inherit; color: var(--muted); }
+  .compare thead th { color: var(--ink); font-size: 1.0625rem; font-weight: 700; }
+</style>

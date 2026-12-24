@@ -1,0 +1,96 @@
+---
+import { leftOut } from '../../lib/track';
+import { url } from '../../lib/format';
+import type { Race, TrackData } from '../../lib/types';
+interface Props { race: Race; track: TrackData }
+const { race, track } = Astro.props;
+const n = track.passes.length;
+const skipped = leftOut(track.skipped);
+---
+<section id="overtakes">
+  <h2>Overtakes</h2>
+  {track.covered !== undefined ? (
+    <p>{race.year < 2023
+      ? 'Car positions were only recorded from 2023 on, so nobody can say where cars passed each other in this race.'
+      : `OpenF1 has usable car positions for only ${Math.round(track.covered * 100)}% of this race, too few to say where cars passed each other.`} The Positions section still shows how the order changed.</p>
+  ) : (
+    <Fragment>
+      <p>The track is wider and stronger in colour where more cars were passed. Drag to turn it, and select a place to see who passed whom.</p>
+      <race-track data-src={url(`data/races/${race.slug}.track.json`)}>
+        <div class="track-tools">
+          <div class="views" role="group" aria-label="View"><button type="button" aria-pressed="true">3D</button><button type="button" aria-pressed="false">From above</button></div>
+          <label class="by">Passes by <select><option value="">everyone</option>{race.drivers.map((d) => <option value={d.code}>{d.name}</option>)}</select></label>
+          <label class="upto"><span>Up to</span><input type="range" min="1" max={race.laps} value={race.laps} /><output>Lap {race.laps}</output></label>
+        </div>
+        <div class="track-stage">
+          <div class="track-view">
+            <canvas role="img" aria-label={`The track with ${n} overtakes marked. The same numbers are listed by corner below.`}></canvas>
+            <p class="track-note"><span>Few passes</span><i></i><span>Many passes</span><small>Climbs and dips are drawn 8 times larger</small></p>
+          </div>
+          <aside>
+            <div class="track-board"><div class="t-place">All</div><div class="t-count">{n}<small>passes</small></div></div>
+            <ol class="passes"></ol>
+          </aside>
+        </div>
+        <h3>Corner by corner</h3>
+        <p>Each pass is counted at the corner it leads into. <span class="sum"></span></p>
+        <div class="spots"></div>
+        <ul class="key" aria-label="Colours"><li><i class="kept"></i>Still ahead at the end of the lap</li><li><i class="lost"></i>Lost the place again on the same lap</li></ul>
+      </race-track>
+      <p class="muted">{skipped && `Not counted: ${skipped}. `}Positions are good enough to name the corner, not the exact metre, and other counts may use other rules.</p>
+    </Fragment>
+  )}
+</section>
+
+<script>
+  import '../../scripts/track';
+</script>
+
+<style is:global>
+  race-track { display: block; min-width: 0; }
+  .track-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); padding-bottom: var(--s2); }
+  .views { display: flex; }
+  .views button { min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--muted); border-radius: 0; background: none; color: inherit; font: 600 1.0625rem/1 var(--body); cursor: pointer; }
+  .views button + button { border-left: 0; }
+  .views button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+  .upto { flex: 1 1 16rem; display: flex; align-items: center; gap: var(--s2); }
+  .upto input { flex: 1; min-width: 0; height: 2.75rem; margin: 0; accent-color: var(--ink); cursor: pointer; }
+  .upto output { min-width: 5.5rem; font: 800 1.75rem/1 var(--tight); text-align: right; }
+  .track-stage { display: grid; gap: var(--s3); align-items: start; }
+  .track-stage > * { min-width: 0; }
+  .track-view { background: var(--paper); }
+  .track-view canvas { display: block; width: 100%; height: clamp(21rem, 48vw, 36rem); touch-action: pan-y; cursor: grab; }
+  .track-view canvas:active { cursor: grabbing; }
+  race-lab .track-note { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; max-width: none; padding: 0.75rem var(--s2) var(--s2); color: var(--muted); font-size: 0.9375rem; }
+  .track-note i { width: 9rem; height: 0.8rem; background: linear-gradient(90deg, var(--few), var(--some), var(--many)); clip-path: polygon(0 38%, 100% 0, 100% 100%, 0 62%); }
+  .track-note small { margin-left: auto; font-size: inherit; }
+  .track-board { padding: 0.5rem; background: var(--board); color: #f4f7f8; font: 900 4rem/0.86 var(--tight); }
+  .track-board div { padding: 0.75rem 0.75rem 0.5rem; }
+  .track-board .t-place { border-bottom: 0.25rem solid var(--board-rail); font-size: clamp(3.5rem, 8vw, 5.5rem); white-space: nowrap; }
+  .t-count { display: flex; justify-content: space-between; align-items: baseline; }
+  .t-count small { font: 700 1.5rem/1 var(--tight); }
+  .passes { max-height: 21rem; margin-top: var(--s1); overflow-y: auto; }
+  .passes li { display: grid; grid-template-columns: 4.25rem 1fr auto; gap: var(--s1); padding: 0.4rem 0 0.4rem 0.6rem; border-bottom: 1px solid var(--rule); }
+  .passes li > span:first-child { color: var(--muted); }
+  .passes b { font: 800 1.25rem/1.2 var(--tight); }
+  .passes .me { box-shadow: inset 0.25rem 0 0 var(--ink); }
+  race-track h3 { padding-top: var(--s4); }
+  .spots { background: var(--paper); }
+  .spots button {
+    display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) 2.5rem; align-items: center; gap: var(--s2); width: 100%; min-height: 2.75rem; padding: 0 var(--s2);
+    border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none; color: inherit; font: 600 1.0625rem/1.2 var(--body); text-align: left; cursor: pointer;
+  }
+  .spots button:last-child { border-bottom: 0; }
+  .spots button:hover { background: var(--hover); }
+  .spots button[aria-pressed='true'] { background: var(--sheet); box-shadow: inset 0.25rem 0 0 var(--ink); }
+  .spots .bar { display: flex; height: 1rem; }
+  .spots b { font: 800 1.375rem/1 var(--tight); text-align: right; }
+  .kept { background: var(--some); }
+  .lost { background: var(--few); }
+  @media (max-width: 40rem) {
+    .spots button { grid-template-columns: 6.5rem minmax(0, 1fr) 2rem; gap: var(--s1); }
+    .track-note i { width: 6rem; }
+    .track-note small { margin-left: 0; }
+  }
+  @media (min-width: 60rem) { .track-stage { grid-template-columns: minmax(0, 1fr) 21rem; } }
+</style>

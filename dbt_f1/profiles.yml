@@ -1,0 +1,9 @@
+f1_warehouse:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      # Resolves relative to the dbt_f1/ directory. Override with env var
+      # DUCKDB_PATH for CI or production (e.g. a mounted volume path).
+      path: "{{ env_var('DUCKDB_PATH', '../warehouse/f1.duckdb') }}"
+      threads: 4

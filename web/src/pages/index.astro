@@ -1,0 +1,65 @@
+---
+import Base from '../layouts/Base.astro';
+import RaceTiles from '../components/RaceTiles.astro';
+import Reliability from '../components/Reliability.astro';
+import Replay from '../components/Replay.astro';
+import { featured, model, races, readRace, seasons, testSeason as t } from '../lib/data';
+import { percent, url } from '../lib/format';
+import { SITE } from '../lib/site';
+
+const [latest] = seasons;
+const high = t.reliability.find((r) => r.predicted >= 0.4 && r.observed < r.predicted - 0.05);
+const years = [...new Set(races.map((r) => r.year))].sort();
+// Open on a lap in the first half where about a quarter of the field has an alert, with the likeliest car on the board.
+const race = readRace(featured.slug);
+const chances = (lap: number) => race.drivers.map((d) => ({ code: d.code, c: d.stops.includes(lap) ? 0 : d.chance[d.lap.indexOf(lap)] ?? 0 }));
+const alerts = (lap: number) => chances(lap).filter(({ c }) => c >= model.threshold * 100).length;
+const half = Array.from({ length: Math.floor(race.laps / 2) }, (_, i) => i + 1).filter((l) => !race.sc.includes(l) && !race.vsc.includes(l));
+const opening = half.reduce((best, l) => (Math.abs(alerts(l) - 5) < Math.abs(alerts(best) - 5) ? l : best), half[0] ?? 1);
+const likeliest = chances(opening).reduce((x, y) => (y.c > x.c ? y : x)).code;
+const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: SITE.name, url: new URL(url(''), Astro.site).href };
+---
+<Base title={`${SITE.name}: pit stop predictions, replayed lap by lap`} description={`Replay ${races.length} Formula 1 races from ${years[0]} to ${years[years.length - 1]} and see, lap by lap, how likely each driver was to stop for tyres, and why.`} jsonLd={jsonLd}>
+  <section class="wrap hero">
+    <h1>Will they pit in the next three laps?</h1>
+    <p class="lead">{SITE.name} replays Formula 1 races and shows how likely every driver is to stop for tyres, lap by lap. Every race is predicted by a model that had only seen the races before it.</p>
+  </section>
+
+  <section class="wrap" aria-label="Race replay">
+    <h2 class="race-name"><a href={url(`races/${featured.slug}/`)}>{featured.event} {featured.year}</a></h2>
+    <Replay race={featured} lap={opening} driver={likeliest} threshold={model.threshold} window={model.window} />
+  </section>
+
+  <section class="wrap latest">
+    <h2>Pick another race</h2>
+    <RaceTiles races={races.filter((r) => r !== featured).slice(0, 5)} label="Latest races" withYear />
+    <p class="go"><a class="button" href={url('races/')}>See all {races.length} races</a> <a href={url(`seasons/${latest.year}/`)}>{latest.year} standings</a></p>
+  </section>
+
+  <section class="wrap block trust">
+    <div class="prose">
+      <h2>How far to trust it</h2>
+      <p>In the dry races of {t.year}, <strong>{t.stops_flagged} of {t.stops} stops</strong> got an alert in the {model.window} laps before they happened. Of all the laps with an alert, {percent(t.precision)} were followed by a stop that soon. On an average lap, that figure is {percent(t.base_rate)}.</p>
+      {t.wet && <p>Rain makes it harder. In the {t.wet.races} wet races of {t.year}, {t.wet.stops_flagged} of {t.wet.stops} stops got an alert.</p>}
+      <p>So an alert means a stop is several times more likely than usual, not that it is certain. {high && <>The higher figures are a little too confident: when the site said about {percent(high.predicted)}, a stop followed {percent(high.observed)} of the time.</>}</p>
+      <p>The model learned what teams usually do. It does not know what would have been fastest.</p>
+      <p><a href={url('how-it-works/')}>How it works, and where it fails</a></p>
+    </div>
+    <Reliability season={t} />
+  </section>
+
+</Base>
+<style>
+  .hero { padding-block: var(--s3) var(--s4); display: grid; gap: var(--s2) var(--s5); align-items: end; }
+  .race-name { font-size: 2.25rem; padding-bottom: var(--s1); }
+  .race-name a { text-decoration: none; }
+  .trust { display: grid; gap: var(--s4) var(--s5); align-items: center; }
+  .latest { padding-top: var(--s5); display: grid; gap: var(--s3); }
+  .go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); font-weight: 600; }
+  @media (min-width: 60rem) {
+    .hero { grid-template-columns: 1.35fr 1fr; }
+    .hero .lead { padding-bottom: 0.4rem; }
+    .trust { grid-template-columns: 1fr auto; }
+    .trust :global(.rel) { width: 28rem; }
+  }
+</style>

@@ -69,7 +69,7 @@ def _label_under_pressure(df: pd.DataFrame) -> pd.Series:
     if "GapBehind" not in df.columns:
         return pd.Series(0, index=df.index)
     return (
-        (df.get("GapBehind", pd.Series(np.nan, index=df.index)).abs() < PRESSURE_GAP_S)
+        (df["GapBehind"] < PRESSURE_GAP_S)
         & (df.get("WillPitInN", pd.Series(0, index=df.index)) == 1)
     ).astype(int)
 
@@ -82,7 +82,7 @@ def _label_undercut(df: pd.DataFrame) -> pd.Series:
     if "GapAhead" not in df.columns or "WillPitInN" not in df.columns:
         return pd.Series(0, index=df.index)
     return (
-        (df["GapAhead"].abs() < UNDERCUT_GAP_S)
+        (df["GapAhead"] < UNDERCUT_GAP_S)
         & (df["WillPitInN"] == 1)
         & (df.get("SafetyCar", pd.Series(0, index=df.index)) == 0)
     ).astype(int)
@@ -91,17 +91,13 @@ def _label_undercut(df: pd.DataFrame) -> pd.Series:
 def _label_overcut(df: pd.DataFrame) -> pd.Series:
     """
     1 on laps where the driver STAYS OUT while a competitor (gap ahead) pits.
-    We detect this as: gap ahead suddenly increases by > 20s next lap
-    (car ahead went into the pits, driver stayed on track).
+    Detected as the gap ahead jumping on the next lap: the car in front went in.
     """
     if "GapAhead" not in df.columns:
         return pd.Series(0, index=df.index)
-
-    df = df.sort_values(["Driver", "LapNumber"])
-    gap_diff = df.groupby("Driver")["GapAhead"].diff().shift(-1)
-
-    # Gap ahead jumps up sharply → car ahead pitted
-    return (gap_diff > OVERCUT_GAP_JUMP_S).fillna(False).astype(int)
+    ordered = df.sort_values(["Driver", "LapNumber"])
+    jump = ordered.groupby("Driver")["GapAhead"].diff().groupby(ordered["Driver"]).shift(-1)
+    return (jump > OVERCUT_GAP_JUMP_S).astype(int).reindex(df.index)
 
 
 def _label_sc_pit(df: pd.DataFrame) -> pd.Series:

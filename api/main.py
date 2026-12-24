@@ -9,8 +9,8 @@ Endpoints:
 Run locally:
     uvicorn api.main:app --port 8001 --reload
 
-The app container calls this service; Streamlit never imports models directly
-in production, which means models can be versioned and swapped independently.
+The dashboard calls this service when FAASTF1_API_URL is set and otherwise runs
+the models itself.
 """
 
 import hashlib
@@ -24,14 +24,14 @@ import numpy as np
 import pandas as pd
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 # Resolve project root so `src.*` imports work when launched from /app in Docker
 # or from the repo root locally.
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from src.config import PIT_DECISION_THRESHOLD
-from src.data.processor import get_feature_columns
+from src.data.processor import FEATURE_FILL, get_feature_columns
 from src.models.pitstop import (
     BINARY_MODEL_PATH,
     COMPOUND_NAMES,
@@ -98,39 +98,19 @@ def _file_hash(path: str) -> Optional[str]:
 FEATURE_COLUMNS = get_feature_columns()
 
 
-class LapFeatures(BaseModel):
-    """One row of engineered features for a single driver on a single lap."""
+_REQUIRED = ("TyreAge", "LapNumber", "LapsRemaining", "Position")
 
-    # Tyre state
-    TyreAge: float = Field(..., ge=0, description="Laps completed on current tyre set")
-    Compound_SOFT: float = Field(0.0, ge=0.0, le=1.0)
-    Compound_MEDIUM: float = Field(0.0, ge=0.0, le=1.0)
-    Compound_HARD: float = Field(0.0, ge=0.0, le=1.0)
-    LapTimeDelta: float = Field(0.0, description="Delta to driver's personal median lap time (s)")
-    DegRate: float = Field(0.0, description="Lap-time degradation slope (s/lap)")
-    # Kalman-filtered tyre state
-    KF_DegRate: float = Field(0.0)
-    KF_Residual: float = Field(0.0)
-    KF_DegCliff: float = Field(0.0)
-    # Race context
-    FuelLoad: float = Field(..., ge=0.0, description="Estimated remaining fuel (kg)")
-    TrackTemp: float = Field(30.0, ge=-10.0, le=80.0, description="Track surface temperature (°C)")
-    LapNumber: int = Field(..., ge=1, le=78)
-    Position: int = Field(..., ge=1, le=20)
-    CircuitDegMultiplier: float = Field(1.0, ge=0.5, le=2.0)
-    # Track conditions
-    SafetyCar: float = Field(0.0, ge=0.0, le=1.0)
-    VSC: float = Field(0.0, ge=0.0, le=1.0)
-    # Strategic gaps (capped at 10 s)
-    GapAhead: float = Field(5.0, ge=0.0)
-    GapBehind: float = Field(5.0, ge=0.0)
-    GapAheadKnown: float = Field(1.0, ge=0.0, le=1.0)
-    GapBehindKnown: float = Field(1.0, ge=0.0, le=1.0)
-    TeammateAge: float = Field(0.0, ge=0.0)
-    UndercutOpportunity: float = Field(0.0, ge=0.0, le=1.0)
-    # Stint / pace context (Phase 5 features)
-    StintPosition: float = Field(0.0)
-    PaceNorm: float = Field(0.0, description="Driver pace z-score vs field this stint")
+# Built from the feature list itself, so the API can never disagree with the
+# model about names, defaults or how many cars are on the grid.
+LapFeatures = create_model(
+    "LapFeatures",
+    __doc__="Engineered features for one driver on one lap. Unknown values may be omitted.",
+    __config__=ConfigDict(extra="ignore", allow_inf_nan=False),
+    **{
+        name: (float, Field(... if name in _REQUIRED else default))
+        for name, default in FEATURE_FILL.items()
+    },
+)
 
 
 class PredictionResponse(BaseModel):
@@ -140,7 +120,7 @@ class PredictionResponse(BaseModel):
     compound_name: str
     confidence: float = Field(description="Margin between top-1 and top-2 class probabilities")
     prediction_set: list[str] = Field(
-        description="Conformal prediction set — all plausible compounds at 90% coverage"
+        description="Outcomes still plausible at the 90% level, sized on unseen races"
     )
 
 
@@ -161,8 +141,7 @@ MAX_RAW_ROWS = 2000
 class RawPredictRequest(BaseModel):
     """Batch of feature rows for a single model (binary OR multiclass).
 
-    `rows` are keyed by feature name; unknown/missing features default to 0.0,
-    matching the in-process feature-prep fill behavior. This endpoint is the
+    `rows` are keyed by feature name; missing features get the training defaults. This endpoint is the
     decoupling seam: the Streamlit dashboard POSTs feature rows here instead of
     importing and running the model itself.
     """
@@ -191,20 +170,20 @@ class RawPredictResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 def _to_array(features: LapFeatures) -> np.ndarray:
-    row = {col: getattr(features, col, 0.0) for col in FEATURE_COLUMNS}
-    return pd.DataFrame([row])[FEATURE_COLUMNS].values
+    return _rows_to_matrix([features.model_dump()])
 
 
 def _rows_to_matrix(rows: list[dict]) -> np.ndarray:
     """Stack name-keyed feature dicts into the model's column order.
 
-    Missing features default to 0.0; extra keys are dropped. This keeps the
+    Missing features get the same defaults as in training; extra keys are dropped. This keeps the
     server authoritative over feature ordering, so the client only has to send
     named values (order on the wire is irrelevant)."""
     return (
         pd.DataFrame(rows)
-        .reindex(columns=FEATURE_COLUMNS, fill_value=0.0)
-        .fillna(0.0)
+        .reindex(columns=FEATURE_COLUMNS)
+        .astype(float)
+        .fillna(FEATURE_FILL)
         .values
     )
 
@@ -249,7 +228,7 @@ def predict(features: LapFeatures) -> PredictionResponse:
     if _binary_model is None or _multi_model is None:
         raise HTTPException(
             status_code=503,
-            detail="One or both models are not loaded. Train them first: python src/models/pitstop.py",
+            detail="One or both models are not loaded. Train them first: python -m src.models.pitstop",
         )
     return _run_prediction(features)
 
@@ -263,7 +242,7 @@ def predict_batch(feature_list: list[LapFeatures]) -> list[PredictionResponse]:
     if _binary_model is None or _multi_model is None:
         raise HTTPException(
             status_code=503,
-            detail="One or both models are not loaded. Train them first: python src/models/pitstop.py",
+            detail="One or both models are not loaded. Train them first: python -m src.models.pitstop",
         )
     return [_run_prediction(f) for f in feature_list]
 
@@ -283,7 +262,7 @@ def predict_raw(req: RawPredictRequest) -> RawPredictResponse:
     if model is None:
         raise HTTPException(
             status_code=503,
-            detail=f"{mode} model is not loaded. Train it first: python src/models/pitstop.py",
+            detail=f"{mode} model is not loaded. Train it first: python -m src.models.pitstop",
         )
     if len(req.rows) > MAX_RAW_ROWS:
         raise HTTPException(

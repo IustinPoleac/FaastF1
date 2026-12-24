@@ -4,14 +4,12 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
 from src.data.processor import prepare_X_y_multiclass
 from ..charts import (
     build_best_option_timeline,
     build_compound_sankey,
-    build_compound_stacked_bars,
     build_pit_vs_nopit_chart,
     build_stint_forecast,
 )
@@ -20,63 +18,7 @@ from ..components import (
     section_card_close, section_card_open, stat_row_html, safe_warn,)
 from ..models import align_X_to_model, filter_viable_compounds, load_xgb_multi
 from ..session import SessionData
-from ..theme import COLORS, COMPOUND_NAMES, apply_theme
-
-
-def _driver_signal_scores(feat_df: pd.DataFrame) -> pd.DataFrame:
-    """Heuristic per-feature push toward PIT (+) vs STAY (-) for latest lap."""
-    if feat_df.empty:
-        return pd.DataFrame(columns=["Factor", "Score"])
-    row = feat_df.iloc[-1]
-
-    tyre_age = float(row.get("TyreAge", 0.0))
-    lap_delta = float(row.get("LapTimeDelta", 0.0))
-    stint_pos = float(row.get("StintPosition", 0.0))
-    undercut = float(row.get("UndercutOpportunity", 0.0))
-    safety_car = float(row.get("SafetyCar", 0.0))
-    vsc = float(row.get("VSC", 0.0))
-
-    # Normalized heuristic contributions in [-1, 1]
-    scores = {
-        "Tyre age": np.clip((tyre_age - 12.0) / 10.0, -1.0, 1.0),
-        "Pace drop": np.clip(lap_delta / 1.5, -1.0, 1.0),
-        "Stint phase": np.clip((stint_pos - 0.45) / 0.35, -1.0, 1.0),
-        "Undercut chance": 0.75 if undercut >= 1 else -0.20,
-        "Track state (SC/VSC)": 0.55 if (safety_car >= 1 or vsc >= 1) else -0.10,
-    }
-    out = pd.DataFrame({"Factor": list(scores.keys()), "Score": list(scores.values())})
-    out["Abs"] = out["Score"].abs()
-    out = out.sort_values("Abs", ascending=True).drop(columns=["Abs"])
-    return out
-
-
-def _build_drivers_call_chart(signal_df: pd.DataFrame) -> go.Figure:
-    fig = go.Figure()
-    if signal_df.empty:
-        fig = apply_theme(fig, height=220)
-        fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
-        return fig
-    colors = [COLORS["accent"] if s >= 0 else COLORS["stay"] for s in signal_df["Score"]]
-    fig.add_trace(go.Bar(
-        x=signal_df["Score"],
-        y=signal_df["Factor"],
-        orientation="h",
-        marker_color=colors,
-        customdata=np.abs(signal_df["Score"].values),
-        hovertemplate="%{y}<br>Influence: %{x:.2f}<extra></extra>",
-        showlegend=False,
-    ))
-    fig.add_vline(x=0, line_color="rgba(255,255,255,0.25)")
-    fig.update_layout(
-        xaxis_title="Influence ( + PIT / - STAY )",
-        yaxis_title="",
-        xaxis_range=[-1.05, 1.05],
-        margin=dict(l=8, r=8, t=8, b=8),
-    )
-    h = max(220, len(signal_df) * 40 + 48)
-    fig = apply_theme(fig, height=h)
-    fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)")
-    return fig
+from ..theme import COMPOUND_NAMES
 
 
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
@@ -100,15 +42,16 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 right="Tyre cliff — compound choice is urgent",
             )
 
+    if bool(data.all_laps["WetRace"].iloc[0]):
+        st.warning("It rained in this race. The tyre model only covers dry races: ignore its choice here.")
+
     model = load_xgb_multi()
     coverage = state["confidence"]
-    # Exploration threshold for chart highlights — intentionally lower than
-    # PIT_DECISION_THRESHOLD (0.75) in pit_probability.py. This tab shows the
-    # *window* of candidate laps; the actual "pit now" decision lives in PIT PROB.
+    # Chart highlight only; the pit call itself uses PIT_DECISION_THRESHOLD.
     action_threshold = float(np.clip((1.0 - coverage) + 0.05, 0.12, 0.40))
 
     if model is None:
-        st.warning("Multiclass model not trained. Run: `python src/models/pitstop.py`")
+        st.warning("Multiclass model not trained. Run: `python -m src.models.pitstop`")
         return
 
     if driver == "All":
@@ -156,7 +99,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         return rec_df_loc, r_loc
 
     rec_df, r = cached_value(
-        f"compound_rec_v2_{season}_{gp}_{driver}_{coverage}",
+        f"compound_rec_v3_{season}_{gp}_{driver}_{coverage}_{state.get('lap')}",
         _build_rec,
     )
     current_lap = int(rec_df["LapNumber"].max()) if not rec_df.empty else 0
@@ -275,7 +218,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         )
         try:
             fig4 = cached_figure(
-                f"compound_best_option_{season}_{gp}_{driver}_{coverage}_{focus_start}_{focus_end}",
+                f"compound_best_option_{season}_{gp}_{driver}_{coverage}_{focus_start}_{focus_end}_{state.get('lap')}",
                 lambda: build_best_option_timeline(rec_focus, action_threshold),
             )
             st.plotly_chart(fig4, use_container_width=True, config={"displayModeBar": False})
@@ -290,7 +233,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         section_card_open("Pit vs No Pit", "Support chart; primary pit-timing call lives in PT PROB tab")
         try:
             fig_pvn = cached_figure(
-                f"compound_pvn_{season}_{gp}_{driver}_{coverage}_{focus_start}_{focus_end}",
+                f"compound_pvn_{season}_{gp}_{driver}_{coverage}_{focus_start}_{focus_end}_{state.get('lap')}",
                 lambda: build_pit_vs_nopit_chart(rec_focus, action_threshold),
             )
             st.plotly_chart(
@@ -351,18 +294,13 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             safe_warn("Sankey error", e)
         section_card_close()
 
-    section_card_open(
-        "What Drives This Call",
-        "Latest-lap signals that push toward PIT (+) or STAY (-)",
-    )
-    signal_df = _driver_signal_scores(feat_view)
+    from src.models.pitstop import get_shap_values
+    from ..charts import build_contribution_bars
+
+    section_card_open("What Drives This Call", "How much each signal moved the pit model on the latest lap shown")
+    X_last, _, cols = prepare_X_y_multiclass(feat_view.sort_values("LapNumber").tail(1))
     st.plotly_chart(
-        _build_drivers_call_chart(signal_df),
-        use_container_width=True,
-        config={"displayModeBar": False},
+        build_contribution_bars(get_shap_values(model.pit, X_last)[0], cols, scope="lap", top=8),
+        use_container_width=True, config={"displayModeBar": False},
     )
-    if not signal_df.empty:
-        lead = signal_df.iloc[-1]
-        direction = "PIT" if float(lead["Score"]) >= 0 else "STAY OUT"
-        st.caption(f"Main driver: {lead['Factor']} → {direction}.")
     section_card_close()

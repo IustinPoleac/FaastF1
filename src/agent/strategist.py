@@ -31,7 +31,7 @@ SYSTEM_PROMPT = """You are an expert F1 race strategist with deep knowledge of t
 pit stop timing, undercut/overcut mechanics, and the FIA Sporting Regulations.
 
 You have access to:
-- Real-time pit stop probability predictions from an XGBoost model trained on 2021–2024 F1 data
+- Pit stop probabilities from an XGBoost model trained on 2021–2025 F1 data. It predicts what teams usually do, not what is fastest
 - Conformal prediction sets showing the plausible tyre compound options at 90% confidence
 - Retrieved passages from the F1 Sporting Regulations and strategy theory
 - Historical race context
@@ -79,7 +79,7 @@ class StrategyAgent:
         race_context: str = "",
         retrieved_docs: list[str] | None = None,
         history: list[dict] | None = None,
-        model: str = "claude-sonnet-4-6",
+        model: str = os.environ.get("FAASTF1_CLAUDE_MODEL", "claude-sonnet-5-6"),
         max_tokens: int = 512,
     ) -> str:
         """Send a strategy question to Claude with RAG context.
@@ -128,8 +128,8 @@ class StrategyAgent:
             )
             return response.content[0].text
         except Exception as exc:
-            log.error("Claude API call failed: %s", exc)
-            return f"**API error:** {exc}"
+            log.exception("Claude API call failed: %s", exc)
+            return "**The strategist is unavailable right now.** Please try again; details are in the server log."
 
 
 def build_agent() -> StrategyAgent:

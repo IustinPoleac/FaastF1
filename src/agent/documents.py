@@ -34,7 +34,7 @@ REGULATIONS: list[Document] = [
     Document(
         id="reg_two_compound",
         text=(
-            "The Two Compound Rule (Sporting Regulations Art. 23.4): In a dry race, "
+            "The two-compound rule (FIA Sporting Regulations): in a dry race, "
             "every driver must use at least two different tyre compounds. Teams must "
             "bring tyres nominated by Pirelli for each event. Failure to comply results "
             "in disqualification."
@@ -44,7 +44,7 @@ REGULATIONS: list[Document] = [
     Document(
         id="reg_pit_lane",
         text=(
-            "Pit lane speed limit is 60 km/h at most circuits (80 km/h at some). "
+            "The pit lane speed limit is 80 km/h at most circuits and 60 km/h where the lane is tight, such as Monaco. "
             "The time lost in a pit stop including the speed limit sections is typically "
             "20–25 seconds. At Monaco it is ~25–28 s due to the narrow pit entry."
         ),
@@ -53,11 +53,10 @@ REGULATIONS: list[Document] = [
     Document(
         id="reg_safety_car",
         text=(
-            "Under Safety Car (SC), the pit lane is open unless signalled otherwise. "
-            "Pitting under SC typically costs only 15–18 s (no speed delta loss vs the "
-            "field). Virtual Safety Car (VSC) adds ~13 s compared to a racing-speed pit. "
-            "SC periods are the highest-value pit windows because rivals who stay out "
-            "lose the same time as those who pit."
+            "Under a Safety Car (SC) the pit lane normally stays open. A stop then costs roughly "
+            "13 s instead of about 22 s, because the cars on track are lapping slowly. Under a "
+            "Virtual Safety Car (VSC) the saving is smaller, with a stop costing roughly 16 s. "
+            "These are the cheapest windows of a race, so most teams within reach of a stop use them."
         ),
         metadata={"category": "regulation", "topic": "safety_car"},
     ),

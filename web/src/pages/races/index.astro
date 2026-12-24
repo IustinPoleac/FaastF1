@@ -1,0 +1,30 @@
+---
+import Base from '../../layouts/Base.astro';
+import RaceTiles from '../../components/RaceTiles.astro';
+import { model, races } from '../../lib/data';
+const years = [...new Set(races.map((r) => r.year))].sort((a, b) => b - a);
+---
+<Base title="All races" description={`${races.length} Formula 1 races to replay, with the share of pit stops the model saw coming in each.`}>
+  <div class="wrap page">
+    <h1>Races</h1>
+    <p class="lead">Pick a race to replay it and see where the overtakes happened. Stops flagged are the ones that got an alert in the {model.window} laps before they happened.</p>
+    <nav class="years" aria-label="Seasons">{years.map((y) => <a href={`#y${y}`}>{y}</a>)}</nav>
+    {years.map((y) => {
+      const s = model.seasons.find((m) => m.year === y);
+      return (
+        <section id={`y${y}`}>
+          <h2>{y}</h2>
+          <p class="muted">{s
+            ? `${s.stops_flagged + (s.wet?.stops_flagged ?? 0)} of ${s.stops + (s.wet?.stops ?? 0)} stops flagged. Every race was predicted by a model that had only seen the races before it.`
+            : 'No predictions: this is the first season in the data, so the model had nothing to learn from yet.'}</p>
+          <RaceTiles races={races.filter((r) => r.year === y)} label={`${y} races`} />
+        </section>
+      );
+    })}
+  </div>
+</Base>
+<style>
+  .page { padding-block: var(--s3) var(--s5); display: grid; gap: var(--s2); }
+  section { display: grid; gap: var(--s1); padding-top: var(--s4); }
+  section :global(.tiles) { margin-top: var(--s2); }
+</style>

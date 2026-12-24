@@ -59,14 +59,14 @@ GLOSSARY: dict[str, str] = {
         "and never stopping."
     ),
     "Safety Car (SC)": (
-        "A Mercedes road car that enters the track to neutralise the race after an "
-        "accident or debris. All cars must slow to ~80 km/h and follow in a queue. "
+        "A road car that enters the track to neutralise the race after an "
+        "accident or debris. All cars slow down and follow it in a queue. "
         "Teams almost always pit under SC because the time cost drops from ~25s to ~13s."
     ),
     "Virtual Safety Car (VSC)": (
         "Similar to the Safety Car, but no physical car enters the track. Drivers must "
-        "stay above a minimum lap time. Pitting saves slightly less time than a real SC "
-        "(roughly 13–17 s lost instead of 22–25 s at racing speed)."
+        "stay above a minimum lap time. A stop costs less than at racing speed, though "
+        "usually more than under a full Safety Car."
     ),
     "Deg rate": (
         "How fast the tyres are wearing out, measured in seconds of lap-time lost per lap. "
@@ -80,24 +80,24 @@ GLOSSARY: dict[str, str] = {
     ),
     "Gap ahead / Gap behind": (
         "The time gap in seconds to the car immediately in front of or behind this driver. "
-        "Gaps are capped at 10 s because beyond that they have no strategic significance — "
-        "neither an undercut nor overtaking are realistic."
+        "Under about 2.5 s an undercut is possible; more than about 22 s behind means the "
+        "driver can stop without losing a place."
     ),
     "Fuel load": (
-        "How much fuel the car is carrying. Cars start with ~110 kg and burn ~1.6 kg per lap. "
-        "Lighter cars are faster — in the first 10 laps, a car is carrying enough extra fuel "
-        "to be about 0.3 s/lap slower than at the end of the race."
+        "How much fuel the car is carrying. Cars start with ~110 kg and finish close to empty. "
+        "Lighter cars are faster: a full tank costs very roughly 3 s a lap compared with "
+        "the end of the race, which hides part of the tyre wear."
     ),
 
     # ── Model / ML concepts ──────────────────────────────────────────────────
     "Pit probability": (
         "The XGBoost model's estimate of how likely this driver is to make a pit stop "
         "within the next 3 laps. 0% means very unlikely, 100% means almost certain. "
-        "The 'PIT NOW' signal fires above 75%."
+        "The pit alert fires above 25%, which is about three times the normal risk."
     ),
     "XGBoost": (
         "A machine-learning algorithm that learns patterns from thousands of historical "
-        "F1 laps (2021–2024). It found relationships between tyre age, gaps, fuel load, "
+        "F1 laps (2021–2025). It found relationships between tyre age, gaps, laps remaining, "
         "and when teams actually pitted — and uses those patterns to predict future stops."
     ),
     "Confidence": (
@@ -107,7 +107,7 @@ GLOSSARY: dict[str, str] = {
     ),
     "Prediction set": (
         "Instead of a single answer, this shows *all* tyre compounds the model considers "
-        "plausible at 90% statistical confidence. A set of {MEDIUM, HARD} means the model "
+        "plausible at the chosen confidence level. A set of {MEDIUM, HARD} means the model "
         "is sure it won't be SOFT, but can't decide between the other two."
     ),
     "SHAP value": (
@@ -126,10 +126,9 @@ GLOSSARY: dict[str, str] = {
         "to give a cleaner reading of the underlying tyre degradation trend."
     ),
     "Conformal prediction": (
-        "A statistical method that turns a model's raw probabilities into a guaranteed "
-        "coverage interval. It means: 'across many races, the true answer will be in this "
-        "prediction set at least 90% of the time.' It's a more honest uncertainty estimate "
-        "than just showing a single probability."
+        "A method that turns raw probabilities into a set of plausible outcomes, sized on "
+        "races the model never saw. It is calibrated separately for laps before a stop and "
+        "laps without one. If a new season differs from the past, coverage can drop below target."
     ),
     "RAG (Retrieval-Augmented Generation)": (
         "The AI Strategist searches a knowledge base of F1 regulations and historical race "

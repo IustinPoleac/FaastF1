@@ -21,12 +21,12 @@ from ._metrics import total_pits as _total_pits
 def _cached_race_laps(year: int, gp: str) -> pd.DataFrame:
     """Minimal lap table for overview comparisons (same GP, different season)."""
     try:
-        from src.data.fetcher import get_laps, load_session, normalize_laps
+        from src.data.fetcher import get_laps, load_race_session, normalize_laps
 
-        session = load_session(year, gp)
+        session = load_race_session(year, gp)
         laps = get_laps(session)
         return normalize_laps(laps)
-    except (FileNotFoundError, KeyError, OSError, ValueError) as exc:
+    except (FileNotFoundError, KeyError, OSError, RuntimeError, ValueError) as exc:
         import logging as _log
         _log.getLogger(__name__).warning(
             "Comparison race load failed for %s %s: %s", year, gp, exc,
@@ -427,7 +427,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     driver   = state["driver"]
 
     # ── shared race-wide measurements ────────────────────────────────────
-    total_pits = _total_pits(laps)
+    total_pits = _total_pits(data.all_laps)
 
     n_drivers  = len(data.drivers)
     _lt        = laps["LapTimeSeconds"] if "LapTimeSeconds" in laps.columns else None
@@ -439,7 +439,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     _lt_rep    = _lt[_lt <= field_best * 1.12] if field_best is not None and _lt is not None else _lt
     field_med  = float(_lt_rep.median()) if _lt_rep is not None and _lt_rep.notna().any() else None
 
-    avg_pit_lap = _avg_pit_lap(laps)
+    avg_pit_lap = _avg_pit_lap(data.all_laps)
 
     sc_str  = f"SC: {len(data.sc_laps)}L" if data.sc_laps else "No SC"
     vsc_str = f" · VSC: {len(data.vsc_laps)}L" if data.vsc_laps else ""
@@ -453,9 +453,12 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"{(drv_best - field_best):+.3f}s"
             if drv_best is not None and field_best is not None else ""
         )
-        drv_pits = _driver_pits(laps, driver)
+        drv_pits = _driver_pits(data.all_laps, driver)
         drv_position = "–"
-        if "Position" in drv_laps.columns and not drv_laps.empty:
+        official = data.results[data.results["Driver"] == driver] if not data.results.empty else data.results
+        if not official.empty and pd.notna(official["Position"].iloc[0]):
+            drv_position = f"P{int(official['Position'].iloc[0])}"
+        elif "Position" in drv_laps.columns and not drv_laps.empty:
             last_pos = drv_laps.sort_values("LapNumber")["Position"].dropna()
             if not last_pos.empty:
                 drv_position = f"P{int(last_pos.iloc[-1])}"

@@ -1,0 +1,7 @@
+---
+import Base from '../layouts/Base.astro';
+import { url } from '../lib/format';
+---
+<Base title="Page not found" description="This page does not exist.">
+  <div class="wrap block prose"><h1>Page not found</h1><p>The address may be mistyped, or the race has not been added yet.</p><p><a class="button" href={url('races/')}>See all races</a></p></div>
+</Base>
