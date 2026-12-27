@@ -37,13 +37,15 @@ const note = !raced
     : 'The official feed lost the tyre data for this race, so there are no predictions here. The replay still shows positions and stops.';
 const whole = (v: number) => Math.round(v * 100);
 const map = tracks.get(race.slug);
+// In the rain, lap times say more about the track drying or getting wetter than about the tyres.
+const worn = Object.keys(detail.wear).length > 0;
 const facts = [
   ['Winner', race.winner], ['Date', longDate(race.date)], ...(race.wet ? [['Weather', 'Rain']] : []), ['Circuit', race.track],
   ['Overtakes', map?.passes != null ? String(map.passes) : 'No data'], ['Stops flagged', verdict(race)],
 ].filter(([, v]) => v);
 const onward = next ?? prev;
 const parts = [
-  ['result', 'Result'], ['strategy', 'Strategy'], ...(raced ? [...(track ? [['overtakes', 'Overtakes']] : []), ['pace', 'Pace'], ['tyres', 'Tyre wear'],
+  ...(raced ? [['replay', 'Replay']] : []), ['result', 'Result'], ['strategy', 'Strategy'], ...(raced ? [...(track ? [['overtakes', 'Overtakes']] : []), ['pace', 'Pace'], ...(worn ? [['tyres', 'Tyre wear']] : []),
   ['positions', 'Positions'], ['compare', 'Compare']] : []), ...(detail.quali.length ? [['qualifying', 'Qualifying']] : []),
 ];
 const jsonLd = {
@@ -61,22 +63,29 @@ const jsonLd = {
 
     <RaceBar name={`${place(race.event)} ${race.year}`} path={map?.path} parts={parts} drivers={full.drivers} />
 
-    {raced && <Replay race={race} lap={Math.min(10, race.laps)} model={model} />}
-
-    <p class="note muted">{note}</p>
-
+    <div class="parts">
+      {raced ? <section id="replay" aria-label="Replay">
+        <Replay race={race} lap={Math.min(10, race.laps)} model={model} />
+        <p class="note muted">{note}</p>
+      </section> : <p class="note muted">{note}</p>}
     <race-lab data-likely={whole(model.threshold)} data-box={whole(model.box)} data-race={url(`data/races/${race.slug}.json`)} data-detail={url(`data/races/${race.slug}.detail.json`)}>
       <Result race={full} detail={detail} />
       <Strategy race={full} detail={detail} others={others} window={model.window} likely={whole(model.threshold)} box={whole(model.box)} />
       {raced && <>
         {track && <Overtakes race={full} track={track} />}
         <Pace race={full} detail={detail} />
-        <Wear race={full} detail={detail} />
+        {worn && <Wear race={full} detail={detail} />}
         <Positions race={full} />
         <Compare race={full} />
       </>}
       <Weekend race={full} detail={detail} />
     </race-lab>
+    </div>
+    <script is:inline>
+      // One part at a time, before the page is drawn. Without scripts, and on paper, all parts are there.
+      for (const [i, part] of document.querySelectorAll('.parts section[id]').entries()) part.hidden = i ? 'until-found' : false;
+    </script>
+    <p class="then" hidden><a class="button" href="#result"></a></p>
 
     <nav class="onward" aria-label="Other races">
       {onward && <a class="big" href={url(`races/${onward.slug}/`)} data-morph data-go={next ? 'next' : 'prev'}>
@@ -99,8 +108,12 @@ const jsonLd = {
 
 <style is:global>
   .page:has(race-bar) race-replay { --stuck: var(--bar); }
-  race-lab { display: block; }
-  race-lab section { display: grid; gap: var(--s4); padding-top: var(--s5); min-width: 0; scroll-margin-top: 0; }
+  race-lab, .parts section[hidden='until-found'] { display: block; }
+  /* The browser can still find text in a hidden part, and then opens it. */
+  .parts section[hidden='until-found'] { padding: 0; }
+  .parts section:focus { outline: none; }
+  race-lab section { display: grid; gap: var(--s4); padding-top: var(--s1); min-width: 0; }
+  race-lab section:not([hidden]) ~ section:not([hidden]) { padding-top: var(--s5); }
   race-lab section > * { min-width: 0; }
   race-lab section > h2 + * { margin-top: calc(var(--s2) * -1); }
   race-lab h3 { padding-bottom: 0.4rem; }
@@ -131,6 +144,7 @@ const jsonLd = {
   .strip dt { color: var(--muted); font-size: 0.9375rem; }
   .strip dd { margin: 0; font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
   .note { max-width: 80ch; }
+  #replay { display: grid; gap: var(--s3); }
   @media (min-width: 48rem) {
     .hero { grid-template-columns: minmax(0, 1fr) clamp(14rem, 25vw, 21rem); align-items: end; }
     .map { grid-column: 2; grid-row: 1 / span 2; width: auto; align-self: center; }

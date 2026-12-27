@@ -1,4 +1,6 @@
 ---
+import body from '@fontsource-variable/sofia-sans/files/sofia-sans-latin-wght-normal.woff2?url';
+import tight from '@fontsource-variable/sofia-sans-extra-condensed/files/sofia-sans-extra-condensed-latin-wght-normal.woff2?url';
 import '../styles/global.css';
 import SiteBar from '../components/SiteBar.astro';
 import { url } from '../lib/format';
@@ -18,6 +20,8 @@ const fullTitle = title.includes(SITE.name) ? title : `${title} | ${SITE.name}`;
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canonical} />
+    {/* Both fonts at once with the page: arriving later, they would wrap the headings again and move everything below. */}
+    {[tight, body].map((font) => <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />)}
     <link rel="icon" type="image/svg+xml" href={url('favicon.svg')} />
     <link rel="sitemap" href={url('sitemap-index.xml')} />
     <meta name="theme-color" content="#e6ecf0" media="(prefers-color-scheme: light)" />

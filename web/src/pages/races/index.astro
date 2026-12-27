@@ -2,6 +2,7 @@
 import Base from '../../layouts/Base.astro';
 import RaceTiles from '../../components/RaceTiles.astro';
 import { model, races } from '../../lib/data';
+import { count } from '../../lib/format';
 const years = [...new Set(races.map((r) => r.year))].sort((a, b) => b - a);
 ---
 <Base title="All races" description={`${races.length} Formula 1 races to replay, with the share of pit stops the model saw coming in each.`}>
@@ -12,19 +13,33 @@ const years = [...new Set(races.map((r) => r.year))].sort((a, b) => b - a);
     {years.map((y) => {
       const s = model.seasons.find((m) => m.year === y);
       return (
-        <section id={`y${y}`}>
-          <h2>{y}</h2>
+        <details id={`y${y}`} open={y === years[0]}>
+          <summary><h2>{y}</h2><span class="muted">{count(races.filter((r) => r.year === y).length, 'race')}</span></summary>
           <p class="muted">{s
             ? `${s.stops_flagged + (s.wet?.stops_flagged ?? 0)} of ${s.stops + (s.wet?.stops ?? 0)} stops flagged. Every race was predicted by a model that had only seen the races before it.`
             : 'No predictions: this is the first season in the data, so the model had nothing to learn from yet.'}</p>
           <RaceTiles races={races.filter((r) => r.year === y)} label={`${y} races`} />
-        </section>
+        </details>
       );
     })}
   </div>
 </Base>
+
+<script>
+  // A link to a season opens it.
+  const show = () => { const season = document.getElementById(location.hash.slice(1)); if (season instanceof HTMLDetailsElement) { season.open = true; season.scrollIntoView(); } };
+  addEventListener('hashchange', show);
+  show();
+</script>
+
 <style>
   .page { padding-block: var(--s3) var(--s5); display: grid; gap: var(--s2); }
-  section { display: grid; gap: var(--s1); padding-top: var(--s4); }
-  section :global(.tiles) { margin-top: var(--s2); }
+  details { border-top: 1px solid var(--rule); }
+  details[open] { padding-bottom: var(--s3); }
+  summary { display: flex; align-items: center; gap: var(--s2); min-height: 4.5rem; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: ''; width: 0.65rem; height: 0.65rem; margin: -0.35rem 0.4rem 0 auto; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform var(--move) var(--ease); }
+  details[open] summary::after { margin-top: 0.35rem; transform: rotate(225deg); }
+  summary:hover h2 { color: var(--call-ink); }
+  details :global(.tiles) { margin-top: var(--s3); }
 </style>

@@ -14,7 +14,7 @@ const paceStep = (d: number) =>
 type Car = Driver & { more: DriverDetail };
 type Point = [number, number | null];
 
-/** Everything on a race page below the replay. Loads its data when scrolled near. */
+/** Every part of a race page except the replay and the track. Loads once the browser has time, so that all charts are ready to be opened or printed. */
 class RaceLab extends HTMLElement {
   private race!: Race;
   private cars: Car[] = [];
@@ -24,12 +24,8 @@ class RaceLab extends HTMLElement {
   private stopWatching?: () => void;
 
   connectedCallback() {
-    const watch = new IntersectionObserver((seen) => {
-      if (!seen.some((s) => s.isIntersecting)) return;
-      watch.disconnect();
-      void this.start();
-    }, { rootMargin: '1200px' });
-    watch.observe(this);
+    const start = () => void this.start();
+    if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1500 }); else setTimeout(start, 300);
   }
 
   disconnectedCallback() { this.stopWatching?.(); }
