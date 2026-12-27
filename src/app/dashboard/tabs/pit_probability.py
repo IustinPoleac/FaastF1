@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -9,10 +11,18 @@ import streamlit as st
 
 from src.config import PIT_BOX_THRESHOLD, PIT_DECISION_THRESHOLD
 from src.data.pit_times import cost_per_lap, typical
+
 from ..charts import build_pit_probability_bars, build_pit_window_heatmap, build_probability_river
 from ..components import (
-    cached_figure, cached_value, empty_state, kpi_row, race_banner,
-    section_card_close, section_card_open, safe_warn,)
+    cached_value,
+    empty_state,
+    kpi_row,
+    race_banner,
+    safe_warn,
+    section_card_close,
+    section_card_open,
+)
+from ..help import glossary_expander, tab_intro
 from ..session import SessionData
 from ..theme import COLORS
 
@@ -62,289 +72,227 @@ def _pit_exit_projection(laps: pd.DataFrame, driver: str, sim_lap: int, pit_time
     }
 
 
+@dataclass
+class _Moment:
+    """The prediction on one lap, next to the lap before it and the rest of the race."""
+
+    lap: int
+    chance: float
+    before: float
+    peak: float
+    peak_lap: str
+    next_call: int | None     # first lap from here on with a call
+    window: str
+    margin: float             # average distance between the two likeliest outcomes
+    laps: pd.DataFrame
+
+    @property
+    def call(self) -> str:
+        return "BOX" if self.chance >= PIT_BOX_THRESHOLD else "STOP LIKELY" if self.chance >= PIT_DECISION_THRESHOLD else "STAY OUT"
+
+    @property
+    def rule(self) -> str:
+        if self.call == "BOX":
+            return f"{self.chance:.0%} is above the {PIT_BOX_THRESHOLD:.0%} box line"
+        if self.call == "STOP LIKELY":
+            return f"{self.chance:.0%}, box line at {PIT_BOX_THRESHOLD:.0%}"
+        return f"P(now) {self.chance:.0%} < {PIT_DECISION_THRESHOLD:.0%}"
+
+
+def _moment(laps: pd.DataFrame, wanted: int | None) -> _Moment:
+    """The lap picked in the simulator, or the last one."""
+    if laps.empty:
+        return _Moment(0, 0.0, 0.0, 0.0, "–", None, "No clear window", 0.0, laps)
+    number = laps["LapNumber"].astype(int)
+    lap = int(np.clip(wanted or number.iloc[-1], number.min(), number.max()))
+    here = laps[number == lap]
+    row = here.iloc[-1] if len(here) else laps.iloc[-1]
+    lap, chance = int(row["LapNumber"]), float(row["P"])
+    earlier = laps[number < lap]
+    calls = number[(laps["P"] >= PIT_DECISION_THRESHOLD) & (number >= lap)]
+    return _Moment(
+        lap=lap, chance=chance, before=float(earlier["P"].iloc[-1]) if len(earlier) else chance,
+        peak=float(laps["P"].max()), peak_lap=f"L{int(laps.loc[laps['P'].idxmax(), 'LapNumber'])}",
+        next_call=int(calls.iloc[0]) if len(calls) else None,
+        window=f"L{calls.min()}–L{calls.max()}" if len(calls) else "No clear window",
+        margin=float(laps["Conf"].mean()), laps=laps,
+    )
+
+
+def _cliff_banner(driver: str, feat_view: pd.DataFrame) -> None:
+    """Orange banner when the Kalman filter found a sudden loss of grip on the latest lap."""
+    if driver == "All" or feat_view.empty or "KF_DegCliff" not in feat_view.columns:
+        return
+    if int(feat_view["KF_DegCliff"].iloc[-1]) == 1:
+        race_banner("DEG", "Kalman filter detected a step change in tyre degradation", right="Tyre cliff — consider pit")
+
+
+def _field_view(state: dict, feat_view: pd.DataFrame) -> None:
+    """All drivers at once. A gauge would be meaningless here: it needs the laps of one car in order."""
+    key, alpha = f"{state.get('season')}_{state.get('gp')}", state["confidence"]
+    _empty_kpi_row(state["model"], PIT_DECISION_THRESHOLD)
+    section_card_open("Pit Window Overlap", "P(pit ≤ 3L) across the full field · red = high probability")
+    try:
+        heat = cached_value(f"pit_window_heat_{key}_{alpha}_{state.get('lap')}", lambda: build_pit_window_heatmap(feat_view, alpha))
+        st.plotly_chart(heat, width="stretch", config={"displayModeBar": False})
+        st.caption("Select a specific driver in the sidebar to see the per-lap gauge and decision card.")
+    except (KeyError, ValueError) as e:
+        safe_warn("Heatmap error", e)
+        empty_state(
+            icon="◎",
+            heading="Select a driver",
+            hint="Lap-by-lap pit probability and decision gauge require a single car's data.",
+            action="← Use the driver selector in the sidebar",
+        )
+    section_card_close()
+
+    section_card_open("Pit Probability River", "P(pit ≤ 3L) per driver over the race · dotted lines = actual pit stops")
+    try:
+        river = cached_value(f"pit_river_{key}_{state.get('lap')}", lambda: build_probability_river(feat_view, PIT_DECISION_THRESHOLD))
+        st.plotly_chart(river, width="stretch", config={"displayModeBar": False})
+        st.caption(
+            "Overlapping rivers show model agreement across the field. "
+            "When rivers diverge, drivers are in different strategic windows."
+        )
+    except (KeyError, ValueError) as e:
+        safe_warn("River chart error", e)
+    section_card_close()
+
+
+def _decision_kpis(now: _Moment, model_key: str) -> list[dict]:
+    likely, box = now.chance > PIT_DECISION_THRESHOLD, now.call == "BOX"
+    wait = None if now.next_call is None else now.next_call - now.lap
+    return [
+        dict(label="Pit Prob Now", value=f"{now.chance:.0%}", unit="next 3L", tone="accent" if likely else "default",
+             foot_left=f"Threshold {PIT_DECISION_THRESHOLD:.0%}", foot_right=f"Now L{now.lap}" if now.lap else "Now –",
+             delta=f"{now.chance - now.before:+.0%}" if len(now.laps) > 1 else ""),
+        dict(label="Pit ETA", value="–" if wait is None else str(wait) if wait else "NOW", unit="laps", foot_left=f"window: {now.window}"),
+        dict(label="Peak Window", value=f"{now.peak:.0%}", unit=now.peak_lap, foot_left=model_key),
+        dict(label="Decision", value=now.call, unit="", tone="accent" if box else "default", foot_left=now.rule),
+    ]
+
+
+def _rejoin_kpis(sim: dict, lap: int) -> list[dict]:
+    place = f"P{sim['projected_pos']}"
+
+    def gap(name: str, nobody: str) -> str:
+        return f"gap {sim[name]:.1f}s" if np.isfinite(sim[name]) else nobody
+
+    return [
+        dict(label="Projected Rejoin", value=place, unit=f"/ {sim['field_size']}", foot_left=f"if pit at L{lap}"),
+        dict(label="Current vs Projected", value=f"P{sim['before_pos']} → {place}" if sim["before_pos"] else place,
+             unit="position", foot_left=f"pit loss {sim['pit_loss']:.1f}s"),
+        dict(label="Car Ahead", value=sim["ahead_driver"] or "Clean air", unit="after pit", foot_left=gap("ahead_gap", "no car ahead")),
+        dict(label="Car Behind", value=sim["behind_driver"] or "Tail", unit="after pit", foot_left=gap("behind_gap", "no car behind")),
+    ]
+
+
+def _exit_simulator(state: dict, laps: pd.DataFrame, start_lap: int, key: str) -> None:
+    """Where the car comes out after a stop on a lap of your choice."""
+    driver = state["driver"]
+    own = laps.loc[laps["Driver"] == driver, "LapNumber"]
+    if own.empty:
+        return
+    first, last = int(own.min()), int(own.max())
+    section_card_open("Pit Exit Simulator", "If this driver pits on lap X, estimate where they rejoin.")
+    lap = st.slider("Sim lap", min_value=first, max_value=last, value=int(np.clip(start_lap or last, first, last)), key=key)
+    sim = _pit_exit_projection(laps, driver, lap, typical(state["season"], state["gp"]))
+    if sim is None:
+        st.info("Not enough lap timing data to estimate pit exit position for this lap.")
+    else:
+        kpi_row(_rejoin_kpis(sim, lap))
+        risk = "traffic risk" if sim["clean_air_delta"] < 2.0 else "manageable gap"
+        st.caption(f"Delta to clean air: {sim['clean_air_delta']:.1f}s ({risk}).")
+    section_card_close()
+
+
+def _trend(laps: pd.DataFrame) -> go.Figure:
+    """The last ten laps as a small line with both call levels."""
+    fig = go.Figure(go.Scatter(
+        x=laps["LapNumber"], y=laps["P"], mode="lines", line=dict(color=COLORS["accent"], width=2),
+        fill="tozeroy", fillcolor="rgba(232,0,45,0.10)", hovertemplate="L%{x}<br>P: %{y:.0%}<extra></extra>", showlegend=False,
+    ))
+    for level in (PIT_DECISION_THRESHOLD, PIT_BOX_THRESHOLD):
+        fig.add_hline(y=level, line_dash="dash", line_color=COLORS["line"], line_width=1)
+    top = max(PIT_DECISION_THRESHOLD + 0.08, float(laps["P"].max()) * 1.35, 0.15)
+    return fig.update_layout(
+        height=110, margin=dict(l=0, r=0, t=0, b=0), xaxis=dict(visible=False), yaxis=dict(visible=False, range=[0, top]),
+        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+    )
+
+
+def _risk_card(now: _Moment, driver: str, threshold: float) -> None:
+    section_card_open("Current Lap Risk", f"{driver} · L{now.lap} · next 3 laps")
+    call_color = COLORS["accent"] if now.call == "BOX" else COLORS["text"]
+    zone = {"BOX": "HIGH", "STOP LIKELY": "LIKELY", "STAY OUT": "LOW"}[now.call]
+    bar = COLORS["accent"] if now.chance >= PIT_DECISION_THRESHOLD else COLORS["text_3"]
+    level = PIT_DECISION_THRESHOLD
+    small = "margin-top:6px;font-size:11px;color:rgba(255,255,255,0.72);"
+    st.markdown(
+        '<div style="padding:2px 0 8px;">'
+        f'<div style="font-family:JetBrains Mono,monospace;font-size:28px;font-weight:800;">{now.chance:.0%} '
+        f'<span style="font-size:14px;color:{call_color};margin-left:8px;">{now.call}</span></div>'
+        '<div style="margin-top:6px;height:10px;border-radius:999px;background:rgba(255,255,255,0.10);position:relative;">'
+        f'<div style="height:10px;border-radius:999px;background:{bar};width:{max(2, int(now.chance * 100))}%;"></div>'
+        f'<div style="position:absolute;left:{int(level * 100)}%;top:-3px;width:2px;height:16px;background:rgba(255,255,255,0.55);"></div>'
+        '</div>'
+        f'<div style="display:flex;justify-content:space-between;{small}">'
+        f'<span>Zone: {zone}</span><span>Threshold {level:.0%}</span></div>'
+        '<div style="margin-top:8px;font-size:12px;color:rgba(255,255,255,0.82);">Peak in window: '
+        f'<b>{now.peak:.0%}</b> at <b>{now.peak_lap}</b></div>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+    if not now.laps.empty:
+        st.plotly_chart(_trend(now.laps.tail(10)), width="stretch", config={"displayModeBar": False})
+    lap = f"L{now.lap}" if now.lap else "–"
+    st.caption(f"Rule @ {lap}: {now.rule} · τ={threshold:.3f} · margin={now.margin:.2f}")
+    section_card_close()
+
+
+def _driver_view(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
+    driver, model_key, coverage = state["driver"], state["model"], state["confidence"]
+    stops = _actual_pit_laps(data, driver)
+    fig, meta = cached_value(
+        f"pitprob_v2_{state.get('season')}_{state.get('gp')}_{driver}_{model_key}_{coverage}_{state.get('lap')}",
+        lambda: build_pit_probability_bars(feat_view, model_key, PIT_DECISION_THRESHOLD, actual_pit_laps=stops, coverage=coverage),
+    )
+    slider = f"pit_sim_lap_{driver}"
+    now = _moment(meta.get("prob_df", pd.DataFrame()), st.session_state.get(slider))
+    kpi_row(_decision_kpis(now, model_key))
+    _exit_simulator(state, data.all_laps, now.lap, slider)
+
+    gauge, chart = st.columns([1, 3])
+    with gauge:
+        _risk_card(now, driver, meta.get("r", {}).get("threshold", coverage))
+    with chart:
+        real = ", ".join(f"L{lap}" for lap in stops) if stops else "none in data"
+        section_card_open(
+            "Per-Lap Pit Probability",
+            f"P(pit ≤ 3L) · {driver} · {model_key} · ◆ = actual {driver} pit laps ({real}) · "
+            f"▲ = predicted window · — = {PIT_DECISION_THRESHOLD:.0%} action threshold",
+        )
+        st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+        section_card_close()
+
+
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
-    from ..help import tab_intro, glossary_expander
     tab_intro(
         "When should this driver pit?",
         "The model scores every lap from 0–100%: how likely is a pit stop in the next 3 laps. "
-        f"On an average lap that is about 8%, so from {PIT_DECISION_THRESHOLD:.0%} a stop is called likely, and from {PIT_BOX_THRESHOLD:.0%} the call is box.",
+        f"On an average lap that is about 8%, so from {PIT_DECISION_THRESHOLD:.0%} a stop is called likely, "
+        f"and from {PIT_BOX_THRESHOLD:.0%} the call is box.",
         "The heatmap below shows all drivers at once — darker red = higher pit urgency. "
         "Select one driver in the sidebar for a lap-by-lap breakdown.",
     )
     glossary_expander(["Pit probability", "Pit stop", "Tyre age", "Safety Car (SC)",
                        "Virtual Safety Car (VSC)", "Deg cliff", "Confidence"])
-
-    model_key = state["model"]
-    alpha     = state["confidence"]
-    driver    = state["driver"]
-    action_threshold = PIT_DECISION_THRESHOLD
-
-    # Cliff alert: flash an orange banner when the Kalman filter detected a
-    # step-change in tyre degradation on the latest lap.
-    if driver != "All" and not feat_view.empty and "KF_DegCliff" in feat_view.columns:
-        if int(feat_view["KF_DegCliff"].iloc[-1]) == 1:
-            race_banner(
-                "DEG",
-                "Kalman filter detected a step change in tyre degradation",
-                right="Tyre cliff — consider pit",
-            )
-
-    # This tab requires a single driver: per-lap probability needs a coherent
-    # lap sequence. "All" concatenates 20 drivers, producing a meaningless gauge.
-    if driver == "All":
-        _empty_kpi_row(model_key, action_threshold)
-        section_card_open(
-            "Pit Window Overlap",
-            "P(pit ≤ 3L) across the full field · red = high probability",
-        )
-        try:
-            season = state.get("season")
-            gp = state.get("gp")
-            fig_heat = cached_value(
-                f"pit_window_heat_{season}_{gp}_{alpha}_{state.get('lap')}",
-                lambda: build_pit_window_heatmap(feat_view, alpha),
-            )
-            st.plotly_chart(fig_heat, use_container_width=True, config={"displayModeBar": False})
-            st.caption(
-                "Select a specific driver in the sidebar to see the per-lap gauge and decision card."
-            )
-        except (KeyError, ValueError) as e:
-            safe_warn("Heatmap error", e)
-            empty_state(
-                icon="◎",
-                heading="Select a driver",
-                hint="Lap-by-lap pit probability and decision gauge require a single car's data.",
-                action="← Use the driver selector in the sidebar",
-            )
-        section_card_close()
-
-        section_card_open(
-            "Pit Probability River",
-            "P(pit ≤ 3L) per driver over the race · dotted lines = actual pit stops",
-        )
-        try:
-            fig_river = cached_value(
-                f"pit_river_{season}_{gp}_{state.get('lap')}",
-                lambda: build_probability_river(feat_view, action_threshold),
-            )
-            st.plotly_chart(fig_river, use_container_width=True, config={"displayModeBar": False})
-            st.caption(
-                "Overlapping rivers show model agreement across the field. "
-                "When rivers diverge, drivers are in different strategic windows."
-            )
-        except (KeyError, ValueError) as e:
-            safe_warn("River chart error", e)
-        section_card_close()
+    _cliff_banner(state["driver"], feat_view)
+    if state["driver"] == "All":
+        _field_view(state, feat_view)
         return
-
     try:
-        actual_pit_laps = _actual_pit_laps(data, driver)
-        season = state.get("season")
-        gp = state.get("gp")
-        confidence = state.get("confidence")
-        pit_key = (
-            f"pitprob_v2_{season}_{gp}_{driver}_{model_key}"
-            f"_{action_threshold}_{confidence}_{state.get('lap')}"
-        )
-        fig, meta = cached_value(
-            pit_key,
-            lambda: build_pit_probability_bars(
-                feat_view, model_key, action_threshold,
-                actual_pit_laps=actual_pit_laps, coverage=alpha,
-            ),
-        )
-        prob_df   = meta.get("prob_df", pd.DataFrame())
-        r         = meta.get("r", {})
-        probs     = meta.get("probs", np.array([]))
-        sim_key = f"pit_sim_lap_{driver}"
-        lap_series = prob_df["LapNumber"].astype(int) if not prob_df.empty else pd.Series(dtype=int)
-        last_available_lap = int(lap_series.iloc[-1]) if not prob_df.empty else 0
-        selected_lap = int(st.session_state.get(sim_key, last_available_lap))
-        if not prob_df.empty:
-            selected_lap = int(np.clip(selected_lap, int(lap_series.min()), int(lap_series.max())))
-            sel_rows = prob_df[prob_df["LapNumber"].astype(int) == selected_lap]
-            sel_row = sel_rows.iloc[-1] if not sel_rows.empty else prob_df.iloc[-1]
-            current_lap = int(sel_row["LapNumber"])
-            last_p = float(sel_row["P"])
-            prev_candidates = prob_df[prob_df["LapNumber"].astype(int) < current_lap]
-            prev_p = float(prev_candidates.iloc[-1]["P"]) if not prev_candidates.empty else last_p
-        else:
-            current_lap = 0
-            last_p = 0.0
-            prev_p = 0.0
-        peak_p = float(probs.max()) if len(probs) > 0 else 0.0
-
-        # Guard against lap 0 (formation lap artifact) and empty data.
-        _peak_lap_raw = (
-            int(prob_df.loc[prob_df["P"].idxmax(), "LapNumber"])
-            if not prob_df.empty else 0
-        )
-        peak_lap_unit = f"L{_peak_lap_raw}" if _peak_lap_raw > 0 else "–"
-
-        avg_conf  = float(prob_df["Conf"].mean()) if not prob_df.empty else 0.0
-        threshold = r.get("threshold", alpha)
-
-        prob_delta_str = f"{(last_p - prev_p):+.0%}" if len(probs) > 1 else ""
-        gauge_color = COLORS["accent"] if last_p > action_threshold else COLORS["text_3"]
-        current_lap_txt = f"L{current_lap}" if current_lap > 0 else "–"
-
-        above_df = (
-            prob_df[(prob_df["P"] >= action_threshold) & (prob_df["LapNumber"].astype(int) >= current_lap)]
-            if not prob_df.empty else pd.DataFrame()
-        )
-        if not above_df.empty:
-            next_lap = int(above_df["LapNumber"].iloc[0])
-            eta_laps = max(0, next_lap - current_lap)
-            pit_eta_value = "NOW" if eta_laps == 0 else str(eta_laps)
-            window_text = f"L{int(above_df['LapNumber'].min())}–L{int(above_df['LapNumber'].max())}"
-        else:
-            pit_eta_value = "–"
-            window_text = "No clear window"
-
-        if last_p >= PIT_BOX_THRESHOLD:
-            decision_value = "BOX"
-            decision_tone = "accent"
-            decision_rule = f"{last_p:.0%} is above the {PIT_BOX_THRESHOLD:.0%} box line"
-        elif last_p >= action_threshold:
-            decision_value = "STOP LIKELY"
-            decision_tone = "default"
-            decision_rule = f"{last_p:.0%}, box line at {PIT_BOX_THRESHOLD:.0%}"
-        else:
-            decision_value = "STAY OUT"
-            decision_tone = "default"
-            decision_rule = f"P(now) {last_p:.0%} < {action_threshold:.0%}"
-
-        kpi_row([
-            dict(label="Pit Prob Now", value=f"{last_p:.0%}", unit="next 3L",
-                 tone="accent" if last_p > action_threshold else "default",
-                 foot_left=f"Threshold {action_threshold:.0%}", foot_right=f"Now {current_lap_txt}", delta=prob_delta_str),
-            dict(label="Pit ETA", value=pit_eta_value, unit="laps", foot_left=f"window: {window_text}"),
-            dict(label="Peak Window", value=f"{peak_p:.0%}", unit=peak_lap_unit, foot_left=model_key),
-            dict(label="Decision", value=decision_value, unit="", tone=decision_tone, foot_left=decision_rule),
-        ])
-
-        laps = data.all_laps
-        drv_laps = laps[laps["Driver"] == driver].copy() if "Driver" in laps.columns else pd.DataFrame()
-        max_lap = int(drv_laps["LapNumber"].max()) if not drv_laps.empty and "LapNumber" in drv_laps.columns else 0
-        min_lap = int(drv_laps["LapNumber"].min()) if not drv_laps.empty and "LapNumber" in drv_laps.columns else 1
-        if max_lap > 0:
-            section_card_open(
-                "Pit Exit Simulator",
-                "If this driver pits on lap X, estimate where they rejoin.",
-            )
-            sim_lap = st.slider(
-                "Sim lap",
-                min_value=min_lap,
-                max_value=max_lap,
-                value=int(np.clip(selected_lap if selected_lap > 0 else max_lap, min_lap, max_lap)),
-                key=sim_key,
-            )
-            sim = _pit_exit_projection(laps, driver, sim_lap, typical(state["season"], state["gp"]))
-            if sim is None:
-                st.info("Not enough lap timing data to estimate pit exit position for this lap.")
-            else:
-                kpi_row([
-                    dict(
-                        label="Projected Rejoin",
-                        value=f"P{sim['projected_pos']}",
-                        unit=f"/ {sim['field_size']}",
-                        foot_left=f"if pit at L{sim_lap}",
-                    ),
-                    dict(
-                        label="Current vs Projected",
-                        value=(f"P{sim['before_pos']} → P{sim['projected_pos']}" if sim["before_pos"] else f"P{sim['projected_pos']}"),
-                        unit="position",
-                        foot_left=f"pit loss {sim['pit_loss']:.1f}s",
-                    ),
-                    dict(
-                        label="Car Ahead",
-                        value=sim["ahead_driver"] or "Clean air",
-                        unit="after pit",
-                        foot_left=(
-                            f"gap {sim['ahead_gap']:.1f}s"
-                            if np.isfinite(sim["ahead_gap"]) else "no car ahead"
-                        ),
-                    ),
-                    dict(
-                        label="Car Behind",
-                        value=sim["behind_driver"] or "Tail",
-                        unit="after pit",
-                        foot_left=(
-                            f"gap {sim['behind_gap']:.1f}s"
-                            if np.isfinite(sim["behind_gap"]) else "no car behind"
-                        ),
-                    ),
-                ])
-                st.caption(
-                    f"Delta to clean air: {sim['clean_air_delta']:.1f}s "
-                    f"({'traffic risk' if sim['clean_air_delta'] < 2.0 else 'manageable gap'})."
-                )
-            section_card_close()
-
-        col_gauge, col_chart = st.columns([1, 3])
-        with col_gauge:
-            section_card_open("Current Lap Risk", f"{driver} · L{current_lap} · next 3 laps")
-            decision_color = COLORS["accent"] if decision_value == "BOX" else COLORS["text"]
-            risk_zone = "HIGH" if last_p >= PIT_BOX_THRESHOLD else ("LIKELY" if last_p >= action_threshold else "LOW")
-            trend_df = prob_df.tail(10).copy() if not prob_df.empty else pd.DataFrame()
-            trend_fig = go.Figure()
-            if not trend_df.empty:
-                trend_fig.add_trace(go.Scatter(
-                    x=trend_df["LapNumber"],
-                    y=trend_df["P"],
-                    mode="lines",
-                    line=dict(color=COLORS["accent"], width=2),
-                    fill="tozeroy",
-                    fillcolor="rgba(232,0,45,0.10)",
-                    hovertemplate="L%{x}<br>P: %{y:.0%}<extra></extra>",
-                    showlegend=False,
-                ))
-                for level in (action_threshold, PIT_BOX_THRESHOLD):
-                    trend_fig.add_hline(y=level, line_dash="dash", line_color=COLORS["line"], line_width=1)
-                trend_fig.update_layout(
-                    height=110,
-                    margin=dict(l=0, r=0, t=0, b=0),
-                    xaxis=dict(visible=False),
-                    yaxis=dict(visible=False, range=[0, max(action_threshold + 0.08, float(trend_df["P"].max()) * 1.35, 0.15)]),
-                    paper_bgcolor="rgba(0,0,0,0)",
-                    plot_bgcolor="rgba(0,0,0,0)",
-                )
-            st.markdown(
-                (
-                    f'<div style="padding:2px 0 8px;">'
-                    f'<div style="font-family:JetBrains Mono,monospace;font-size:28px;font-weight:800;">{last_p:.0%} '
-                    f'<span style="font-size:14px;color:{decision_color};margin-left:8px;">{decision_value}</span></div>'
-                    f'<div style="margin-top:6px;height:10px;border-radius:999px;background:rgba(255,255,255,0.10);position:relative;">'
-                    f'<div style="height:10px;border-radius:999px;background:{COLORS["accent"] if last_p >= action_threshold else COLORS["text_3"]};width:{max(2, int(last_p * 100))}%;"></div>'
-                    f'<div style="position:absolute;left:{int(action_threshold*100)}%;top:-3px;width:2px;height:16px;background:rgba(255,255,255,0.55);"></div>'
-                    f'</div>'
-                    f'<div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:rgba(255,255,255,0.72);">'
-                    f'<span>Zone: {risk_zone}</span><span>Threshold {action_threshold:.0%}</span></div>'
-                    f'<div style="margin-top:8px;font-size:12px;color:rgba(255,255,255,0.82);">Peak in window: '
-                    f'<b>{peak_p:.0%}</b> at <b>{peak_lap_unit}</b></div>'
-                    f'</div>'
-                ),
-                unsafe_allow_html=True,
-            )
-            if not trend_df.empty:
-                st.plotly_chart(trend_fig, use_container_width=True, config={"displayModeBar": False})
-            st.caption(
-                f"Rule @ {current_lap_txt}: {decision_rule} · τ={threshold:.3f} · margin={avg_conf:.2f}"
-            )
-            section_card_close()
-        with col_chart:
-            pit_laps_txt = ", ".join(f"L{lap}" for lap in actual_pit_laps) if actual_pit_laps else "none in data"
-            section_card_open(
-                "Per-Lap Pit Probability",
-                (
-                    f"P(pit ≤ 3L) · {driver} · {model_key} · "
-                    f"◆ = actual {driver} pit laps ({pit_laps_txt}) · "
-                    f"▲ = predicted window · — = {action_threshold:.0%} action threshold"
-                ),
-            )
-            st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-            section_card_close()
-
+        _driver_view(state, data, feat_view)
     except (KeyError, ValueError) as e:
-        _empty_kpi_row(model_key, action_threshold)
+        _empty_kpi_row(state["model"], PIT_DECISION_THRESHOLD)
         safe_warn("This view could not be drawn", e)

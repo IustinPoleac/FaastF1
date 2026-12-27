@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import pandas as pd
-import streamlit as st
-
 import plotly.graph_objects as go
+import streamlit as st
 
 from src.config import KF_CLIFF_THRESHOLD
 from src.models.degradation import get_compound_deg_summary
+
 from ..charts import build_degradation_scatter, build_kf_rate_chart
 from ..components import (
-    cached_figure, cliff_badge, compound_badge, kpi_row, section_card_close, section_card_open, safe_warn,)
+    cached_figure,
+    cliff_badge,
+    compound_badge,
+    kpi_row,
+    safe_warn,
+    section_card_close,
+    section_card_open,
+)
 from ..session import SessionData
 from ..theme import COLORS, COMPOUND_COLOR, apply_theme, compound_pattern
 from ._helpers import fmt_lap, laps_to_cliff
@@ -96,7 +103,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"deg_scatter_badges_v6_{_s}_{_g}_{_d}",
             lambda: build_degradation_scatter(data, driver),
         )
-        st.plotly_chart(fig, use_container_width=True, config=_PLOTLY_CFG)
+        st.plotly_chart(fig, width="stretch", config=_PLOTLY_CFG)
     except (KeyError, ValueError) as e:
         safe_warn("Chart error", e)
     section_card_close()
@@ -124,7 +131,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"kf_rate_badges_v7_{_s}_{_g}_{_d}_{_cur_lap}",
             lambda cur=_cur_lap: build_kf_rate_chart(data, driver, current_lap=cur),
         )
-        st.plotly_chart(fig2, use_container_width=True, config=_PLOTLY_CFG)
+        st.plotly_chart(fig2, width="stretch", config=_PLOTLY_CFG)
     except (KeyError, ValueError) as e:
         safe_warn("Chart error", e)
     section_card_close()
@@ -172,7 +179,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 )
                 st.plotly_chart(
                     fig_deg,
-                    use_container_width=True,
+                    width="stretch",
                     config=_PLOTLY_CFG,
                 )
         except (KeyError, ValueError) as e:

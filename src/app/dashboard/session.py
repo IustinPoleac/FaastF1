@@ -52,6 +52,7 @@ def get_race_schedule(year: int) -> list[str]:
     ]
     try:
         import fastf1
+
         from src.data.fetcher import init_cache
         init_cache()
         schedule = fastf1.get_event_schedule(year, include_testing=False)

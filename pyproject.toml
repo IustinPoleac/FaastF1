@@ -1,0 +1,25 @@
+[tool.ruff]
+line-length = 140
+target-version = "py313"
+
+[tool.ruff.lint]
+# Errors, unused code, import order, likely bugs, simpler forms, security (bandit) and functions that do too much.
+select = ["E", "F", "I", "B", "UP", "SIM", "S", "C901"]
+ignore = [
+    "B905",    # zip() here always pairs columns of one table
+    "S101",    # assert documents what must hold
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "E501"]
+# These start as a script and first have to find the project folder.
+"scripts/*" = ["E402"]
+"experiments/*" = ["E402"]
+"src/app/dashboard/main.py" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--tb=short"

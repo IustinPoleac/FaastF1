@@ -21,12 +21,15 @@ try:  # optional: read ANTHROPIC_API_KEY and friends from a local .env file
 except ImportError:
     pass
 
+import src.app.dashboard.tabs as tabs
+from src.app.dashboard.components import lap_ruler_html, race_banner
 from src.app.dashboard.models import load_xgb_binary, load_xgb_multi
 from src.app.dashboard.session import SessionData
 from src.app.dashboard.sidebar import render_sidebar
-from src.app.dashboard.theme import get_custom_css, COLORS
-from src.app.dashboard.components import race_banner, lap_ruler_html
-import src.app.dashboard.tabs as tabs
+from src.app.dashboard.theme import COLORS, get_custom_css
+from src.config import TRAIN_YEARS
+
+log = logging.getLogger(__name__)
 
 
 _KEYBOARD_SHORTCUTS_JS = """
@@ -125,10 +128,11 @@ def _decision_readout_html(state: dict, data: SessionData, xgb_binary, xgb_multi
 
     def _compute() -> str:
         import numpy as np
-        from src.config import PIT_BOX_THRESHOLD, PIT_DECISION_THRESHOLD, PIT_WINDOW
-        from src.data.processor import prepare_X_y, prepare_X_y_multiclass
+
         from src.app.dashboard.inference import predict_pitstop
         from src.app.dashboard.theme import COMPOUND_NAMES
+        from src.config import PIT_BOX_THRESHOLD, PIT_DECISION_THRESHOLD, PIT_WINDOW
+        from src.data.processor import prepare_X_y, prepare_X_y_multiclass
 
         alpha = 1 - float(state.get("confidence", 0.9))
         X, _, cols = prepare_X_y(drv)
@@ -178,7 +182,6 @@ def _title_bar(state: dict, data: SessionData,
     model_text = _html.escape({
         "XGB · Binary":   "Pit-prediction model",
         "XGB · Compound": "Tyre-choice model",
-        "BiLSTM":         "Trend model",
     }.get(str(state.get("model", "")), str(state.get("model", ""))))
     conf_text = f"{float(state.get('confidence', 0.0)):.0%}"
 
@@ -273,9 +276,9 @@ def _empty_state() -> None:
         the <strong style="color:{COLORS['text_2']}">Glossary</strong> at the top of each tab.
       </div>
       <div style="margin:0 auto 26px;">
-        <span style="{chip_style}" title="Prediction sets are calibrated on races the model never saw, separately for laps before a stop and laps without one, so 90% means 90% of real stops too.">CONFORMAL PREDICTION SETS</span>
-        <span style="{chip_style}" title="Every pit call is explained: SHAP values show which signals pushed the model toward PIT or STAY.">SHAP EXPLAINABILITY</span>
-        <span style="{chip_style}" title="A Kalman filter tracks each tyre's latent degradation state lap by lap, smoothing out traffic and driver noise.">KALMAN TYRE STATE</span>
+        <span style="{chip_style}" title="Calibrated on races the model never saw.">CONFORMAL PREDICTION SETS</span>
+        <span style="{chip_style}" title="Which signals pushed the model toward PIT or STAY.">SHAP EXPLAINABILITY</span>
+        <span style="{chip_style}" title="Tracks the wear of each tyre lap by lap.">KALMAN TYRE STATE</span>
       </div>
     </div>
     """, unsafe_allow_html=True)
@@ -324,7 +327,7 @@ def _empty_state() -> None:
     _c1, _c2, _c3 = st.columns([1, 2, 1])
     with _c2:
         st.button("▶  Try a demo — 2024 Las Vegas GP · VER", key="demo_btn",
-                  use_container_width=True, type="primary",
+                  width="stretch", type="primary",
                   on_click=_open_race, args=(2024, "Las Vegas Grand Prix", "VER", 9))
 
     st.markdown(
@@ -343,7 +346,7 @@ def _empty_state() -> None:
             with col:
                 short = gp.replace(" Grand Prix", " GP")
                 st.button(f"{yr}  ·  {short}", key=f"recent_{yr}_{gp}",
-                          use_container_width=True, on_click=_open_race, args=(yr, gp))
+                          width="stretch", on_click=_open_race, args=(yr, gp))
 
 
 def _auto_load_changed(state: dict) -> bool:
@@ -364,9 +367,8 @@ def _load_with_spinners(season: int, gp: str) -> SessionData:
     from src.data.races import load_race
 
     placeholder = st.empty()
-    with placeholder.container():
-        with st.spinner(f"Loading {season} {gp}…"):
-            race = load_race(season, gp)
+    with placeholder.container(), st.spinner(f"Loading {season} {gp}…"):
+        race = load_race(season, gp)
     st.session_state["last_load_source"] = race.source
 
     laps = race.pace_laps
@@ -381,9 +383,11 @@ def _load_with_spinners(season: int, gp: str) -> SessionData:
 
     # ── Weekend context: qualifying + sprint (auto-loaded, non-blocking) ────
     from src.data.qualifying import (
-        load_quali_df, load_sprint_laps,
-        extract_quali_df, extract_sprint_laps,
+        extract_quali_df,
+        extract_sprint_laps,
         is_sprint_weekend,
+        load_quali_df,
+        load_sprint_laps,
     )
     quali_df = None
     sprint_laps_df = None
@@ -431,11 +435,77 @@ def _clear_caches() -> None:
       shap_*  — SHAP value arrays cached in shap_explain.py
     """
     to_drop = [
-        k for k in st.session_state.keys()
+        k for k in st.session_state
         if isinstance(k, str) and (k.startswith("fig:") or k.startswith("shap_"))
     ]
     for k in to_drop:
         st.session_state.pop(k, None)
+
+
+def _load_race(state: dict) -> None:
+    """Load the race picked in the sidebar and start over with it, or say why that is not possible."""
+    try:
+        data = _load_with_spinners(state["season"], state["gp"])
+    except Exception as e:
+        if "DataNotLoadedError" in type(e).__name__ or "not been loaded" in str(e):
+            st.warning(
+                f"**{state['season']} {state['gp']}** has no data available yet. "
+                "This race may not have happened yet or FastF1 hasn't indexed it. "
+                "Try a past race."
+            )
+        else:
+            # The full exception stays in the log, so internal paths are not shown to visitors.
+            log.exception("Session load failed for %s %s", state["season"], state["gp"])
+            st.error("Failed to load this session. Please try another race; if the problem persists, check the server logs.")
+        st.session_state.data = None
+        st.stop()
+
+    st.session_state.data = data
+    st.session_state.drivers = data.drivers
+    _clear_caches()
+    # Clear tab-level widget state so driver selectors reset to new race defaults.
+    for key in ("h2h_d1", "h2h_d2", "pos_tracker_drivers", "driver_value", "race_lap", "agent_retriever", "agent_history"):
+        st.session_state.pop(key, None)
+    # Demo flow: the start page may ask for a driver and a lap.
+    demo_driver = st.session_state.pop("_demo_driver", None)
+    st.session_state["race_lap"] = st.session_state.pop("_demo_lap", data.total_laps)
+    if demo_driver and demo_driver in (data.drivers or []):
+        st.session_state["driver_value"] = demo_driver
+    st.session_state.pop("driver_select", None)
+    st.session_state["_prev_session_key"] = f"{state['season']}|{state['gp']}"
+    st.rerun()  # the sidebar was drawn before this race was loaded
+
+
+def _race_notes(state: dict, data: SessionData) -> None:
+    """What to keep in mind for this race: training season, rain, missing tyres, safety car."""
+    if int(state["season"]) in TRAIN_YEARS:
+        st.caption(
+            f"The models were trained on {TRAIN_YEARS[0]}–{TRAIN_YEARS[-1]}, so calls for this race look "
+            f"better than they would live. Seasons from {TRAIN_YEARS[-1] + 1} on were never seen in training."
+        )
+    if bool(data.all_laps["WetRace"].iloc[0]):
+        st.caption("Wet race: stops are harder to predict in the rain, and the tyre recommendation does not apply.")
+    if not bool(data.all_laps["TyreDataOk"].iloc[0]):
+        st.caption("The official feed lost tyre data for this race, so the calls are not reliable.")
+    kind, name, laps = ("SC", "Safety Car", data.sc_laps) if data.sc_active else ("VSC", "Virtual Safety Car", data.vsc_laps)
+    if data.sc_active or data.vsc_active:
+        shown = ", ".join(str(lap) for lap in laps[:6]) + (" …" if len(laps) > 6 else "")
+        race_banner(kind, f"{name} deployed during this race", right=f"laps {shown}")
+
+
+TABS = [
+    ("01 OVERVIEW", tabs.render_overview),
+    ("02 WEEKEND", tabs.render_qualifying),
+    ("03 STRATEGY", tabs.render_strategy_timeline),
+    ("04 TYRE WEAR", tabs.render_degradation),
+    ("05 PIT PREDICTOR", tabs.render_pit_probability),
+    ("06 TYRE CHOICE", tabs.render_compound_rec),
+    ("07 POSITIONS", tabs.render_position_tracker),
+    ("08 HEAD-TO-HEAD", tabs.render_head_to_head),
+    ("09 WHY THE MODEL SAYS SO", tabs.render_shap_explain),
+    ("10 SEASON", tabs.render_season_standings),
+    ("11 AI STRATEGIST", tabs.render_ai_strategist),
+]
 
 
 def main() -> None:
@@ -459,50 +529,8 @@ def main() -> None:
 
     state = render_sidebar(xgb_binary, xgb_multi)
 
-    # ── Load trigger — fires on first render and whenever season/GP changes ──
-    should_load = _auto_load_changed(state)
-
-    if should_load:
-        try:
-            data = _load_with_spinners(state["season"], state["gp"])
-            st.session_state.data    = data
-            st.session_state.drivers = data.drivers
-            _clear_caches()
-            # Clear tab-level widget state so driver selectors reset to new race defaults.
-            for key in ("h2h_d1", "h2h_d2", "pos_tracker_drivers", "driver_value", "race_lap",
-                        "agent_retriever", "agent_history"):
-                st.session_state.pop(key, None)
-            # Demo flow: pre-select the showcase driver, then rerun once so the
-            # sidebar (already rendered this run) picks up the new default.
-            demo_drv = st.session_state.pop("_demo_driver", None)
-            st.session_state["race_lap"] = st.session_state.pop("_demo_lap", data.total_laps)
-            if demo_drv and demo_drv in (data.drivers or []):
-                st.session_state["driver_value"] = demo_drv
-            st.session_state.pop("driver_select", None)
-            st.session_state["_prev_session_key"] = f"{state['season']}|{state['gp']}"
-            st.rerun()  # the sidebar was drawn before this race was loaded
-        except (st.runtime.scriptrunner.RerunException, st.runtime.scriptrunner.StopException):
-            raise
-        except Exception as e:
-            err = str(e)
-            if "DataNotLoadedError" in type(e).__name__ or "not been loaded" in err:
-                st.warning(
-                    f"**{state['season']} {state['gp']}** has no data available yet. "
-                    "This race may not have happened yet or FastF1 hasn't indexed it. "
-                    "Try a past race."
-                )
-            else:
-                # Log the full exception server-side; show the user a generic
-                # message so internal paths / library internals aren't disclosed.
-                logging.getLogger(__name__).exception(
-                    "Session load failed for %s %s", state["season"], state["gp"]
-                )
-                st.error(
-                    "Failed to load this session. Please try another race; "
-                    "if the problem persists, check the server logs."
-                )
-            st.session_state.data = None
-            st.stop()
+    if _auto_load_changed(state):
+        _load_race(state)
 
     if st.session_state.data is None:
         _empty_state()
@@ -513,26 +541,7 @@ def main() -> None:
     # ── Title strip ──────────────────────────────────────────────────────────
     _title_bar(state, data, xgb_binary, xgb_multi)
 
-    from src.config import TRAIN_YEARS
-    if int(state["season"]) in TRAIN_YEARS:
-        st.caption(
-            f"The models were trained on {TRAIN_YEARS[0]}–{TRAIN_YEARS[-1]}, so calls for this race look "
-            f"better than they would live. Seasons from {TRAIN_YEARS[-1] + 1} on were never seen in training."
-        )
-    if bool(data.all_laps["WetRace"].iloc[0]):
-        st.caption("Wet race: stops are harder to predict in the rain, and the tyre recommendation does not apply.")
-    if not bool(data.all_laps["TyreDataOk"].iloc[0]):
-        st.caption("The official feed lost tyre data for this race, so the calls are not reliable.")
-
-    # ── Race status banner ───────────────────────────────────────────────────
-    if data.sc_active:
-        race_banner("SC", "Safety Car deployed during this race",
-                    right=f"laps {', '.join(str(l) for l in data.sc_laps[:6])}"
-                          + (" …" if len(data.sc_laps) > 6 else ""))
-    elif data.vsc_active:
-        race_banner("VSC", "Virtual Safety Car deployed during this race",
-                    right=f"laps {', '.join(str(l) for l in data.vsc_laps[:6])}"
-                          + (" …" if len(data.vsc_laps) > 6 else ""))
+    _race_notes(state, data)
 
     # ── Build filtered feature view ──────────────────────────────────────────
     label_df = data.label_df
@@ -562,41 +571,10 @@ def main() -> None:
     )
     # Numbered mono labels double as the keyboard-shortcut legend; no emoji
     # in navigation chrome (renders inconsistently per OS, reads as template).
-    tab_list = st.tabs([
-        "01 OVERVIEW",
-        "02 WEEKEND",
-        "03 STRATEGY",
-        "04 TYRE WEAR",
-        "05 PIT PREDICTOR",
-        "06 TYRE CHOICE",
-        "07 POSITIONS",
-        "08 HEAD-TO-HEAD",
-        "09 WHY THE MODEL SAYS SO",
-        "10 SEASON",
-        "11 AI STRATEGIST",
-    ])
-    with tab_list[0]:
-        tabs.render_overview(state, data, feat_view)
-    with tab_list[1]:
-        tabs.render_qualifying(state, data, feat_view)
-    with tab_list[2]:
-        tabs.render_strategy_timeline(state, data, feat_view)
-    with tab_list[3]:
-        tabs.render_degradation(state, data, feat_view)
-    with tab_list[4]:
-        tabs.render_pit_probability(state, data, feat_view)
-    with tab_list[5]:
-        tabs.render_compound_rec(state, data, feat_view)
-    with tab_list[6]:
-        tabs.render_position_tracker(state, data, feat_view)
-    with tab_list[7]:
-        tabs.render_head_to_head(state, data, feat_view)
-    with tab_list[8]:
-        tabs.render_shap_explain(state, data, feat_view)
-    with tab_list[9]:
-        tabs.render_season_standings(state, data, feat_view)
-    with tab_list[10]:
-        tabs.render_ai_strategist(state, data, feat_view)
+    tab_list = st.tabs([label for label, _ in TABS])
+    for tab, (_, render) in zip(tab_list, TABS):
+        with tab:
+            render(state, data, feat_view)
 
 
 if __name__ == "__main__":

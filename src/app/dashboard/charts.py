@@ -2,27 +2,36 @@
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 
 from src.config import KF_CLIFF_THRESHOLD, PIT_WINDOW
 from src.data.processor import (
-    prepare_X_y, prepare_X_y_multiclass,
+    prepare_X_y,
+    prepare_X_y_multiclass,
 )
 from src.utils.helpers import ensure_lap_time_seconds
 
+from .inference import predict_pitstop
 from .models import (
-    align_X_to_model, load_xgb_binary, load_xgb_multi, load_bilstm,
+    align_X_to_model,
+    load_xgb_binary,
+    load_xgb_multi,
     validate_feature_alignment,
 )
-from .inference import predict_pitstop
 from .session import SessionData
 from .theme import (
-    COLORS, COMPOUND_COLOR, driver_colors,
-    apply_theme, hex_to_rgba, compound_pattern, empty_fig,
+    COLORS,
+    COMPOUND_COLOR,
+    apply_theme,
+    compound_pattern,
+    driver_colors,
+    empty_fig,
+    hex_to_rgba,
 )
-
 
 # ─── Tyre degradation scatter ─────────────────────────────────────────────
 
@@ -146,6 +155,8 @@ def build_degradation_scatter(data: SessionData, driver: str) -> go.Figure:
     fig = apply_theme(fig, height=420)
     fig.update_layout(showlegend=False)
     return fig
+
+log = logging.getLogger(__name__)
 
 
 # ─── Kalman rate chart ────────────────────────────────────────────────────
@@ -276,7 +287,7 @@ def build_pit_probability_bars(
         r = predict_pitstop(model, X, feature_cols, alpha=1 - coverage, mode="multiclass")
         probs = r["probs"][:, 1:].max(axis=1)
         confidence = r["confidence"]
-    elif model_key == "XGB · Binary":
+    else:
         X, _, feature_cols = prepare_X_y(feat_view)
         model = load_xgb_binary()
         if model is None:
@@ -288,15 +299,6 @@ def build_pit_probability_bars(
         r = predict_pitstop(model, X, feature_cols, alpha=1 - coverage, mode="binary")
         probs = r["probs"][:, 1]
         confidence = r["confidence"]
-    else:
-        _, _, feature_cols = prepare_X_y(feat_view)
-        model = load_bilstm(len(feature_cols))
-        if model is None:
-            return go.Figure(), {}
-        from src.models.pitstop_lstm import predict as predict_sequence
-        probs = predict_sequence(model, feat_view, feature_cols)
-        confidence = np.abs(probs - 0.5) * 2
-        r = {"threshold": 0.5}
 
     prob_df = feat_view[["Driver", "LapNumber", "Compound"]].copy()
     prob_df["P"] = probs
@@ -412,7 +414,7 @@ def build_pit_window_heatmap(feat_df: pd.DataFrame, alpha: float) -> go.Figure:
                 if lap in lap_idx:
                     z_matrix[di, lap_idx[int(lap)]] = float(p)
         except Exception:
-            continue
+            log.exception("No prediction for %s", drv)
 
     # Colorscale: white → yellow → red (neutral → caution → hot)
     colorscale = [
@@ -590,9 +592,6 @@ def build_compound_sankey(data: SessionData) -> go.Figure:
     if not drv_sequences:
         return fig_empty
 
-    # Collect all transitions and count them.
-    transition_counts: dict[tuple[str, str], int] = {}
-    max_stints = max(len(s) for s in drv_sequences.values())
     # Label each stint position to distinguish "SOFT in stint 1" from "SOFT in stint 2".
     labeled_transitions: dict[tuple[str, str], int] = {}
     for seq in drv_sequences.values():
@@ -798,10 +797,7 @@ def build_stint_forecast(data: SessionData) -> go.Figure:
         if tyre_col and tyre_col in group.columns:
             ages = group[tyre_col].values
             max_age = float(np.nanmax(ages)) if len(ages) else 0.0
-            if np.any(cliff_mask):
-                cliff_lap = float(ages[np.where(cliff_mask)[0][0]])
-            else:
-                cliff_lap = max_age
+            cliff_lap = float(ages[np.argmax(cliff_mask)]) if np.any(cliff_mask) else max_age
         else:
             # No tyre-age column: use position count as a proxy.
             max_age = float(len(rates))

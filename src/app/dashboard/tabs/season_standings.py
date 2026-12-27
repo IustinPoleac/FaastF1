@@ -6,22 +6,27 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
-from plotly.subplots import make_subplots
 
 from src.data.standings import (
-    load_season_results,
-    race_results_only,
+    build_points_grid,
+    build_position_delta_grid,
     compute_cumulative_standings,
     compute_final_summary,
     compute_teammate_delta,
-    build_points_grid,
-    build_position_delta_grid,
+    load_season_results,
+    race_results_only,
 )
+
 from ..components import (
-    _esc, cached_value, empty_state, kpi_row, section_card_close, section_card_open,
+    _esc,
+    cached_value,
+    empty_state,
+    kpi_row,
+    section_card_close,
+    section_card_open,
 )
 from ..session import SessionData
-from ..theme import COLORS, apply_theme, driver_colors, hex_to_rgba, team_color
+from ..theme import COLORS, apply_theme, driver_colors, team_color
 
 _PLOTLY_CFG = {"displayModeBar": False}
 
@@ -166,7 +171,6 @@ def _build_points_progression(cum_df: pd.DataFrame, highlight_driver: str = "") 
         return apply_theme(fig, height=380)
 
     palette = driver_colors(cum_df)
-    max_round = int(cum_df["Round"].max())
     drivers   = cum_df.groupby("Driver")["CumulativePoints"].max().sort_values(ascending=False).index
 
     for drv in drivers:
@@ -498,8 +502,8 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     table_html = _standings_table_html(summary_sorted, points_grid)
     st.markdown(table_html, unsafe_allow_html=True)
     st.caption(
-        "Points include sprints; wins and podiums count Grands Prix · Form = per-round points sparkline · Consist = 1 − (σ finish pos / 19) · "
-        "Δ Exp = actual minus grid-position expected points"
+        "Points include sprints; wins and podiums count Grands Prix · Form = per-round points sparkline · "
+        "Consist = 1 − (σ finish pos / 19) · Δ Exp = actual minus grid-position expected points"
     )
     section_card_close()
 
@@ -514,7 +518,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"season_progression_{season}_{driver}",
             lambda: _build_points_progression(cum_df, highlight_driver=driver),
         )
-        st.plotly_chart(fig_prog, use_container_width=True, config=_PLOTLY_CFG)
+        st.plotly_chart(fig_prog, width="stretch", config=_PLOTLY_CFG)
         section_card_close()
 
     with col_b:
@@ -526,7 +530,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"season_rolling_{season}",
             lambda: _build_rolling_form_chart(cum_df, top_n=6),
         )
-        st.plotly_chart(fig_form, use_container_width=True, config=_PLOTLY_CFG)
+        st.plotly_chart(fig_form, width="stretch", config=_PLOTLY_CFG)
         section_card_close()
 
     # ── Finish vs Grid heatmap ─────────────────────────────────────────────
@@ -538,7 +542,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         f"season_delta_heatmap_{season}",
         lambda: _build_position_delta_heatmap(pos_delta_grid, race_names),
     )
-    st.plotly_chart(fig_heat, use_container_width=True, config=_PLOTLY_CFG)
+    st.plotly_chart(fig_heat, width="stretch", config=_PLOTLY_CFG)
     st.caption(
         "Each cell = GridPosition − FinishPosition. Teal = gained places, red = lost places. "
         "Blank = DNS/DSQ. Best position-gainers at top, worst at bottom."
@@ -556,7 +560,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"season_consistency_{season}",
             lambda: _build_consistency_chart(summary_df),
         )
-        st.plotly_chart(fig_consist, use_container_width=True, config=_PLOTLY_CFG)
+        st.plotly_chart(fig_consist, width="stretch", config=_PLOTLY_CFG)
         section_card_close()
 
     with col_d:
@@ -569,7 +573,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 f"season_teammate_{season}",
                 lambda: _build_teammate_chart(teammate_df),
             )
-            st.plotly_chart(fig_tm, use_container_width=True, config=_PLOTLY_CFG)
+            st.plotly_chart(fig_tm, width="stretch", config=_PLOTLY_CFG)
         else:
             st.info("No teammate data available.")
         section_card_close()
@@ -587,7 +591,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             )
             st.dataframe(
                 sprint_summary.style.format({"SprintPoints": "{:.0f}"}),
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
             section_card_close()

@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from ..charts import build_strategy_gantt
-from ..components import cached_figure, compound_badge, kpi_row, section_card_close, section_card_open, safe_warn
+from ..components import cached_figure, compound_badge, kpi_row, safe_warn, section_card_close, section_card_open
 from ..session import SessionData
 from ._metrics import total_pits as _total_pits
 from ._metrics import total_stints as _total_stints
@@ -50,7 +50,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     try:
         _key = f"gantt_nlegend_v7_{state['season']}_{state['gp']}"
         fig = cached_figure(_key, lambda: build_strategy_gantt(data))
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
         st.caption(
             "Bars = stints, coloured by tyre compound (legend above). "
             "The thin strip at the left of each row is the driver's **team colour** — "
@@ -80,7 +80,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                     uc[col] = pd.to_numeric(uc[col], errors="coerce").astype("Int64")
             st.dataframe(
                 uc,
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 column_config={
                     "Driver": st.column_config.TextColumn("Driver"),

@@ -7,15 +7,16 @@ import pandas as pd
 import streamlit as st
 
 from src.data.processor import prepare_X_y
+
 from ..charts import build_contribution_bars
-from ..components import cached_value, kpi_row, section_card_close, section_card_open, safe_warn
+from ..components import cached_value, kpi_row, safe_warn, section_card_close, section_card_open
 from ..models import align_X_to_model, load_xgb_binary
 from ..session import SessionData
 from ..theme import display_name
 
 
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
-    from ..help import tab_intro, glossary_expander
+    from ..help import glossary_expander, tab_intro
     tab_intro(
         "Why did the model predict this?",
         "This view opens the model's reasoning — it shows which factors pushed the "
@@ -115,7 +116,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                           "What pushed this lap's call · red → PIT · teal → STAY")
         try:
             fig_local = build_contribution_bars(shap_vals[latest], feature_cols, scope="lap")
-            st.plotly_chart(fig_local, use_container_width=True,
+            st.plotly_chart(fig_local, width="stretch",
                             config={"displayModeBar": False})
         except (KeyError, ValueError) as e:
             safe_warn("Chart error", e)
@@ -124,7 +125,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         section_card_open("Global importance", "Mean |SHAP| across all laps · top 12")
         try:
             fig_global = build_contribution_bars(shap_vals, feature_cols, scope="global")
-            st.plotly_chart(fig_global, use_container_width=True,
+            st.plotly_chart(fig_global, width="stretch",
                             config={"displayModeBar": False})
         except (KeyError, ValueError) as e:
             safe_warn("Chart error", e)

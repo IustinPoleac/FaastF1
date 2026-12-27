@@ -8,12 +8,17 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ..components import (
-    _esc, cached_figure, compound_badge, kpi_row, section_card_close, section_card_open, safe_warn,)
+    _esc,
+    cached_figure,
+    kpi_row,
+    safe_warn,
+    section_card_close,
+    section_card_open,
+)
 from ..session import SessionData
-from ..theme import COLORS, apply_theme, driver_colors, hex_to_rgba, empty_fig
+from ..theme import COLORS, apply_theme, driver_colors, empty_fig, hex_to_rgba
 from ._helpers import fmt_lap
 from ._metrics import driver_pits as _driver_pits
-
 
 # ── chart builders ────────────────────────────────────────────────────────────
 
@@ -254,6 +259,56 @@ def _drivers_by_finish(laps: pd.DataFrame, drivers: list[str]) -> list[str]:
     return ordered + missing
 
 
+def _pick_two(ranked: list[str]) -> tuple[str, str]:
+    """The two driver pickers. They start on the first two finishers and keep what the user chose."""
+    if st.session_state.get("h2h_d1") not in ranked:
+        st.session_state["h2h_d1"] = ranked[0]
+    first, second = st.columns(2)
+    with first:
+        d1 = st.selectbox("Driver A", ranked, key="h2h_d1")
+    remaining = [d for d in ranked if d != d1]
+    if st.session_state.get("h2h_d2") not in remaining:
+        st.session_state["h2h_d2"] = remaining[0]
+    with second:
+        d2 = st.selectbox("Driver B", remaining, key="h2h_d2")
+    return d1, d2
+
+
+def _driver_stats(data: SessionData, drv: str) -> dict:
+    sub = data.laps[data.laps["Driver"] == drv]
+    return {
+        "best": sub["LapTimeSeconds"].min() if "LapTimeSeconds" in sub.columns else None,
+        "pits": _driver_pits(data.all_laps, drv),
+        "stints": sub["Stint"].nunique() if "Stint" in sub.columns else "–",
+    }
+
+
+def _faster(d1: str, best1: float | None, d2: str, best2: float | None) -> tuple[float, str]:
+    """(difference between the best laps, who was faster)."""
+    if not best1 or not best2:
+        return float(best2 or best1 or 0), d2 if best2 else d1 if best1 else "–"
+    diff = float(best1) - float(best2)
+    return diff, d1 if diff < 0 else d2 if diff > 0 else "tie"
+
+
+def _stint_table(laps: pd.DataFrame, drv: str) -> pd.DataFrame:
+    lap, time = "LapNumber", "LapTimeSeconds"
+    df = (
+        laps[laps["Driver"] == drv]
+        .groupby(["Stint", "Compound"])
+        .agg(StartLap=(lap, "min"), EndLap=(lap, "max"), Laps=(lap, "count"), BestLap=(time, "min"))
+        .reset_index()
+    )
+    return df.astype(dict.fromkeys(["Stint", "StartLap", "EndLap", "Laps"], "Int64"))
+
+
+def _chart(key: str, build) -> None:
+    try:
+        st.plotly_chart(cached_figure(key, build), width="stretch", config={"displayModeBar": False})
+    except (KeyError, ValueError) as e:
+        safe_warn("Chart error", e)
+
+
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     laps    = data.laps
     drivers = data.drivers
@@ -264,42 +319,12 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
 
     ranked = _drivers_by_finish(laps, drivers)
 
-    # Seed defaults to P1 and P2 finishers when keys are absent (i.e. after a
-    # race load). Once set, Streamlit preserves user changes via session_state.
-    if "h2h_d1" not in st.session_state and len(ranked) >= 1:
-        st.session_state["h2h_d1"] = ranked[0]
-    if "h2h_d2" not in st.session_state and len(ranked) >= 2:
-        st.session_state["h2h_d2"] = ranked[1]
-
-    # Ensure stored values are still valid for the current race/driver list.
-    if st.session_state.get("h2h_d1") not in ranked:
-        st.session_state["h2h_d1"] = ranked[0]
-
-    col_sel1, col_sel2 = st.columns(2)
-    with col_sel1:
-        d1 = st.selectbox("Driver A", ranked, key="h2h_d1")
-    with col_sel2:
-        remaining = [d for d in ranked if d != d1]
-        # Guard: if h2h_d2 is no longer in remaining, reset to P2 (or first remaining).
-        if st.session_state.get("h2h_d2") not in remaining:
-            st.session_state["h2h_d2"] = remaining[0] if remaining else ranked[-1]
-        d2 = st.selectbox("Driver B", remaining, key="h2h_d2")
-
+    d1, d2 = _pick_two(ranked)
     if d1 == d2:
         st.warning("Select two different drivers.")
         return
 
-    # ── KPI comparison ────────────────────────────────────────────────────
-    def _driver_stats(drv: str) -> dict:
-        sub = laps[laps["Driver"] == drv]
-        best = sub["LapTimeSeconds"].min() if "LapTimeSeconds" in sub.columns else None
-        pits = _driver_pits(data.all_laps, drv)
-        stints = sub["Stint"].nunique() if "Stint" in sub.columns else "–"
-        kf_sub = data.kf_df[data.kf_df["Driver"] == drv]
-        avg_deg = kf_sub["KF_DegRate"].dropna().mean() if not kf_sub.empty else None
-        return dict(best=best, pits=pits, stints=stints, avg_deg=avg_deg)
-
-    s1, s2 = _driver_stats(d1), _driver_stats(d2)
+    s1, s2 = _driver_stats(data, d1), _driver_stats(data, d2)
     color1, color2 = _pair_colors(laps, d1, d2)
 
     st.markdown(f"""
@@ -314,20 +339,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     </div>
     """, unsafe_allow_html=True)
 
-    b1 = s1["best"] if s1["best"] else None
-    b2 = s2["best"] if s2["best"] else None
-    if b1 is None and b2 is None:
-        diff = 0.0
-        winner = "–"
-    elif b1 is None:
-        diff = float(b2)
-        winner = d2
-    elif b2 is None:
-        diff = -float(b1)
-        winner = d1
-    else:
-        diff = float(b1) - float(b2)
-        winner = d1 if diff < 0 else (d2 if diff > 0 else "tie")
+    diff, winner = _faster(d1, s1["best"], d2, s2["best"])
     kpi_row([
         dict(label=f"{d1} Best",
              value=fmt_lap(s1["best"]) if s1["best"] else "–", unit="fastest lap"),
@@ -346,14 +358,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     # ── Lap time chart ────────────────────────────────────────────────────
     if "LapTimeSeconds" in laps.columns:
         section_card_open("Lap Time Comparison", f"{d1} vs {d2} · per lap")
-        try:
-            fig_lap = cached_figure(
-                f"h2h_lap_{pair_key}",
-                lambda: _lap_time_comparison(laps, d1, d2),
-            )
-            st.plotly_chart(fig_lap, use_container_width=True, config={"displayModeBar": False})
-        except (KeyError, ValueError) as e:
-            safe_warn("Chart error", e)
+        _chart(f"h2h_lap_{pair_key}", lambda: _lap_time_comparison(laps, d1, d2))
         section_card_close()
 
     # ── Gap evolution + deg rate side by side ─────────────────────────────
@@ -361,63 +366,22 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     with col_a:
         section_card_open("Gap Between Them",
                           f"+ = {d1} leads · − = {d2} leads")
-        try:
-            fig_gap = cached_figure(
-                f"h2h_gap_{pair_key}",
-                lambda: _gap_evolution(data.all_laps, d1, d2, color1=color1, color2=color2),
-            )
-            st.plotly_chart(fig_gap, use_container_width=True, config={"displayModeBar": False})
-        except (KeyError, ValueError) as e:
-            safe_warn("Chart error", e)
+        _chart(f"h2h_gap_{pair_key}", lambda: _gap_evolution(data.all_laps, d1, d2, color1=color1, color2=color2))
         section_card_close()
 
     with col_b:
         section_card_open("Degradation Rate", "Kalman filtered · 5-lap rolling")
-        try:
-            fig_deg = cached_figure(
-                f"h2h_deg_{pair_key}",
-                lambda: _deg_comparison(data.kf_df, d1, d2),
-            )
-            st.plotly_chart(fig_deg, use_container_width=True, config={"displayModeBar": False})
-        except (KeyError, ValueError) as e:
-            safe_warn("Chart error", e)
+        _chart(f"h2h_deg_{pair_key}", lambda: _deg_comparison(data.kf_df, d1, d2))
         section_card_close()
 
-    # ── Stint comparison table ────────────────────────────────────────────
     if "Stint" in laps.columns and "Compound" in laps.columns:
         section_card_open("Stint Breakdown", f"Side-by-side stints · {d1} vs {d2}")
-
-        _int_cols = ["Stint", "StartLap", "EndLap", "Laps"]
-
-        def _stint_table(drv: str) -> pd.DataFrame:
-            sub = laps[laps["Driver"] == drv]
-            df = (
-                sub.groupby(["Stint", "Compound"])
-                .agg(
-                    StartLap=("LapNumber", "min"),
-                    EndLap=("LapNumber", "max"),
-                    Laps=("LapNumber", "count"),
-                    BestLap=("LapTimeSeconds", "min"),
-                )
-                .reset_index()
-            )
-            for col in _int_cols:
-                if col in df.columns:
-                    df[col] = df[col].astype("Int64")
-            return df
-
-        t1, t2 = _stint_table(d1), _stint_table(d2)
-        col_t1, col_t2 = st.columns(2)
-        with col_t1:
-            st.caption(d1)
-            if not t1.empty:
-                st.dataframe(t1.style.format({"BestLap": fmt_lap}),
-                             use_container_width=True, hide_index=True)
-        with col_t2:
-            st.caption(d2)
-            if not t2.empty:
-                st.dataframe(t2.style.format({"BestLap": fmt_lap}),
-                             use_container_width=True, hide_index=True)
+        for col, drv in zip(st.columns(2), (d1, d2)):
+            with col:
+                st.caption(drv)
+                table = _stint_table(laps, drv)
+                if not table.empty:
+                    st.dataframe(table.style.format({"BestLap": fmt_lap}), width="stretch", hide_index=True)
         section_card_close()
 
     # ── Driver profile radar ──────────────────────────────────────────────
@@ -430,7 +394,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"h2h_radar_{pair_key}",
             lambda: _radar_chart(laps, data.kf_df, d1, d2, color1, color2),
         )
-        st.plotly_chart(fig_radar, use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(fig_radar, width="stretch", config={"displayModeBar": False})
         st.caption(
             "Pace = best lap vs field · Consistency = inverse lap time variance · "
             "Tyre Mgmt = inverse KF deg rate · Stint Length = avg laps per stint · "

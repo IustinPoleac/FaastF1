@@ -1,8 +1,9 @@
 """Model inputs of every race, one small file per race in ``training/``.
 
 These files are part of the repository on purpose. The model is retrained before every race on all
-races before it, and the laps of 2021 and 2022 can no longer be downloaded: Formula 1 put its
-archive behind a login in October 2026. A race is about 110 kB, and only new races add a file.
+races before it, and downloading five seasons first would take hours and depend on archives that can
+close: Formula 1 already put part of its own behind a login. A race is about 110 kB, and only new
+races add a file.
 """
 
 from __future__ import annotations

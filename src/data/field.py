@@ -69,123 +69,167 @@ def _median(values: np.ndarray) -> float:
     return float(np.median(values)) if len(values) else np.nan
 
 
-def _one_race(d: pd.DataFrame) -> pd.DataFrame:
-    n = len(d)
-    out = {name: np.full(n, np.nan) for name in FIELD_FILL}
-    clock = _num(d, "TimeSeconds", np.nan)
-    car, codes = pd.factorize(d["Driver"])
-    m = len(codes)
-    team = np.zeros(m, int)
-    team[car] = pd.factorize(d["Team"])[0] if "Team" in d else np.arange(n) % m
-    lap, age = _num(d, "LapNumber", 0), _num(d, "TyreAge", 1)
-    stops, pit = _num(d, "StopsMade", 0), _num(d, "PitStop", 0) == 1
-    tyre = pd.factorize(d["Compound"])[0]
-    wet = d["Compound"].isin(WET_TYRES).to_numpy()
-    neutral = (_num(d, "SafetyCar", 0) == 1) | (_num(d, "VSC", 0) == 1)
-    lap_s = _num(d, "LapTimeSeconds", np.nan)
-    accurate = d["IsAccurate"].fillna(False).to_numpy(bool) if "IsAccurate" in d else np.ones(n, bool)
-    fresh_out = d.groupby("Driver", sort=False)["StopsMade"].diff().fillna(0).to_numpy() > 0
-    usual = np.where(pit | fresh_out, np.nan, lap_s)      # laps that say something about the track
-    clean = np.where(accurate, lap_s, np.nan)
+class _Laps:
+    """One race as arrays, one entry per car and lap."""
 
-    # The latest completed lap of every car, as far as it is known.
-    seen = np.zeros(m, bool)
-    s_lap, s_clock, s_age, s_stops = (np.full(m, np.nan) for _ in range(4))
-    s_usual, s_clean = np.full(m, np.nan), np.full(m, np.nan)
-    s_tyre, s_wet, s_last_pit = np.full(m, -1), np.zeros(m, bool), np.full(m, -99.0)
-    given_up: dict[int, list[float]] = {}                 # compound -> tyre ages at the stops so far
-    pits: list[tuple[float, int]] = []                    # (clock, car)
-    neutral_on: dict[int, bool] = {}                      # lap -> somebody met a safety car on it
-    pace: list[tuple[float, float, float]] = []           # (clock, field pace, share on wet tyres)
+    def __init__(self, d: pd.DataFrame) -> None:
+        n = len(d)
+        self.clock = _num(d, "TimeSeconds", np.nan)
+        self.car, codes = pd.factorize(d["Driver"])
+        self.cars = len(codes)
+        self.team = np.zeros(self.cars, int)
+        self.team[self.car] = pd.factorize(d["Team"])[0] if "Team" in d else np.arange(n) % self.cars
+        self.lap, self.age = _num(d, "LapNumber", 0), _num(d, "TyreAge", 1)
+        self.stops, self.pit = _num(d, "StopsMade", 0), _num(d, "PitStop", 0) == 1
+        self.tyre = pd.factorize(d["Compound"])[0]
+        self.wet = d["Compound"].isin(WET_TYRES).to_numpy()
+        self.neutral = (_num(d, "SafetyCar", 0) == 1) | (_num(d, "VSC", 0) == 1)
+        lap_s = _num(d, "LapTimeSeconds", np.nan)
+        accurate = d["IsAccurate"].fillna(False).to_numpy(bool) if "IsAccurate" in d else np.ones(n, bool)
+        fresh_out = d.groupby("Driver", sort=False)["StopsMade"].diff().fillna(0).to_numpy() > 0
+        self.usual = np.where(self.pit | fresh_out, np.nan, lap_s)  # laps that say something about the track
+        self.clean = np.where(accurate, lap_s, np.nan)
+        order = np.argsort(self.clock, kind="stable")
+        self.order = order[np.isfinite(self.clock[order])]
 
-    order = np.argsort(clock, kind="stable")
-    order = order[np.isfinite(clock[order])]
-    k = 0
-    for i in order:
-        now, c, me = clock[i], lap[i], car[i]
-        while k < len(order) and clock[order[k]] <= now + KNOWN_AFTER_S:
-            j = order[k]
-            x = car[j]
-            seen[x], s_lap[x], s_clock[x], s_age[x], s_stops[x] = True, lap[j], clock[j], age[j], stops[j]
-            s_tyre[x], s_wet[x], s_usual[x], s_clean[x] = tyre[j], wet[j], usual[j], clean[j]
-            if pit[j]:
-                s_last_pit[x] = lap[j]
-                given_up.setdefault(tyre[j], []).append(age[j])
-                pits.append((clock[j], x))
-            neutral_on[int(lap[j])] = neutral_on.get(int(lap[j]), False) or bool(neutral[j])
-            k += 1
 
-        field_pace = _median(s_usual[seen])
-        one_lap = field_pace if np.isfinite(field_pace) else 90.0
-        running = seen & (s_clock > now - 2.5 * one_lap)  # a car that stopped sending laps is out
-        others = running.copy()
-        others[me] = False
-        size = max(int(running.sum()), 1)
+class _Replay:
+    """The race on the clock: the latest completed lap of every car, as far as it is known."""
 
-        def pitted_within(seconds: float) -> float:
-            return len({x for t, x in pits if t > now - seconds}) / size
+    def __init__(self, laps: _Laps) -> None:
+        self.laps, m = laps, laps.cars
+        self.seen = np.zeros(m, bool)
+        self.lap, self.clock, self.age, self.stops, self.usual, self.clean = (np.full(m, np.nan) for _ in range(6))
+        self.tyre, self.wet, self.last_pit = np.full(m, -1), np.zeros(m, bool), np.full(m, -99.0)
+        self.given_up: dict[int, list[float]] = {}        # compound -> tyre ages at the stops so far
+        self.pits: list[tuple[float, int]] = []           # (clock, car)
+        self.neutral_on: dict[int, bool] = {}             # lap -> somebody met a safety car on it
+        self.pace: list[tuple[float, float, float]] = []  # (clock, field pace, share on wet tyres)
+        self.read = 0
 
-        # Safety car. Whether it is out now is only what this driver met by the line.
-        behind_it, x = 0, int(c)
-        while x > 0 and (neutral[i] if x == int(c) else neutral_on.get(x, False)):
+    def move_to(self, i: int) -> None:
+        """Take in everything known KNOWN_AFTER_S after car lap i was completed."""
+        laps, order = self.laps, self.laps.order
+        self.now, self.me = laps.clock[i], laps.car[i]
+        while self.read < len(order) and laps.clock[order[self.read]] <= self.now + KNOWN_AFTER_S:
+            self._take_in(order[self.read])
+            self.read += 1
+        self.field_pace = _median(self.usual[self.seen])
+        self.one_lap = self.field_pace if np.isfinite(self.field_pace) else 90.0
+        self.running = self.seen & (self.clock > self.now - 2.5 * self.one_lap)  # a car that stopped sending laps is out
+        self.others = self.running.copy()
+        self.others[self.me] = False
+        self.size = max(int(self.running.sum()), 1)
+
+    def _take_in(self, j: int) -> None:
+        laps, x, lap = self.laps, self.laps.car[j], int(self.laps.lap[j])
+        self.seen[x], self.lap[x], self.clock[x] = True, laps.lap[j], laps.clock[j]
+        self.age[x], self.stops[x], self.tyre[x], self.wet[x] = laps.age[j], laps.stops[j], laps.tyre[j], laps.wet[j]
+        self.usual[x], self.clean[x] = laps.usual[j], laps.clean[j]
+        if laps.pit[j]:
+            self.last_pit[x] = laps.lap[j]
+            self.given_up.setdefault(laps.tyre[j], []).append(laps.age[j])
+            self.pits.append((laps.clock[j], x))
+        self.neutral_on[lap] = self.neutral_on.get(lap, False) or bool(laps.neutral[j])
+
+    def pitted_within(self, seconds: float) -> float:
+        """Share of the field that stopped in the last so many seconds."""
+        return len({x for t, x in self.pits if t > self.now - seconds}) / self.size
+
+    def safety_car(self, i: int) -> dict[str, float]:
+        """Whether one is out now is only what this driver met by the line."""
+        c = int(self.laps.lap[i])
+        behind_it, x = 0, c
+        while x > 0 and (self.laps.neutral[i] if x == c else self.neutral_on.get(x, False)):
             behind_it, x = behind_it + 1, x - 1
-        since, x = 0, int(c)
-        while not behind_it and x > 0 and since < LONG_AGO and not neutral_on.get(x, False):
+        if behind_it:
+            stopped = self.pitted_within(behind_it * self.one_lap + KNOWN_AFTER_S)
+            return {"NeutralLaps": behind_it, "SinceNeutral": 0, "NeutralPitShare": stopped}
+        since, x = 0, c
+        while x > 0 and since < LONG_AGO and not self.neutral_on.get(x, False):
             since, x = since + 1, x - 1
-        out["NeutralLaps"][i] = behind_it
-        out["SinceNeutral"][i] = 0 if behind_it else since if x > 0 else LONG_AGO
-        out["NeutralPitShare"][i] = pitted_within(behind_it * one_lap + KNOWN_AFTER_S) if behind_it else 0
+        return {"NeutralLaps": 0, "SinceNeutral": since if x > 0 else LONG_AGO, "NeutralPitShare": 0}
 
-        out["PitShareLastLap"][i] = pitted_within(0.7 * one_lap)
-        out["FieldPitsLast3"][i] = pitted_within((RECENT_LAPS - 0.3) * one_lap)
-        out["AgeVsField"][i] = age[i] - np.median(s_age[running]) if running.any() else np.nan
-        out["StopsVsField"][i] = stops[i] - s_stops[running].mean() if running.any() else np.nan
-        out["MoreStopsShare"][i] = (s_stops[running] > stops[i]).sum() / size
-        same = running & (s_tyre == tyre[i])
-        out["AgeRankCompound"][i] = (s_age[same] <= age[i]).sum() / max(int(same.sum()), 1)
-        out["SameCompoundShare"][i] = same.sum() / size
-        ages = given_up.get(tyre[i], [])
-        out["StopsOffCompound"][i] = len(ages)
+    def tyres(self, i: int) -> dict[str, float]:
+        """This car's tyres and stops against everybody else's."""
+        laps, running = self.laps, self.running
+        same = running & (self.tyre == laps.tyre[i])
+        ages = self.given_up.get(laps.tyre[i], [])
+        out = {
+            "PitShareLastLap": self.pitted_within(0.7 * self.one_lap),
+            "FieldPitsLast3": self.pitted_within((RECENT_LAPS - 0.3) * self.one_lap),
+            "MoreStopsShare": (self.stops[running] > laps.stops[i]).sum() / self.size,
+            "AgeRankCompound": (self.age[same] <= laps.age[i]).sum() / max(int(same.sum()), 1),
+            "SameCompoundShare": same.sum() / self.size,
+            "StopsOffCompound": len(ages),
+        }
+        if running.any():
+            out["AgeVsField"] = laps.age[i] - np.median(self.age[running])
+            out["StopsVsField"] = laps.stops[i] - self.stops[running].mean()
         if ages:
-            out["ExpectedAge"][i] = np.median(ages)
-            out["StopAgeGap"][i] = age[i] - np.median(ages)
+            out["ExpectedAge"], out["StopAgeGap"] = np.median(ages), laps.age[i] - np.median(ages)
+        return out
 
-        rivals = others & (s_lap == c)
-        ahead, behind = rivals & (s_clock <= now), rivals & (s_clock > now)
+    def rivals(self, i: int) -> dict[str, float]:
+        """The cars directly ahead and behind, and the traffic a stop would drop this car into."""
+        now, c, mine = self.now, self.laps.lap[i], self.laps.stops[i]
+        rivals = self.others & (self.lap == c)
+        ahead, behind = rivals & (self.clock <= now), rivals & (self.clock > now)
+        traffic = self.others & (self.clock > now) & (self.clock < now + PIT_LOSS_S)
+        out = {
+            "PositionsLostIfPit": (behind & (self.clock <= now + PIT_LOSS_S)).sum(),
+            "ThreatBehind": (behind & (self.last_pit >= c - RECENT_LAPS + 1)).sum(),
+            "RejoinGap": min(now + PIT_LOSS_S - self.clock[traffic].max(), GAP_CAP_S) if traffic.any() else GAP_CAP_S,
+        }
         if ahead.any():
-            x = np.flatnonzero(ahead)[np.argmax(s_clock[ahead])]
-            out["AheadAge"][i], out["AheadStops"][i] = s_age[x], s_stops[x] - stops[i]
-            out["AheadJustPitted"][i] = s_last_pit[x] >= c - 1
+            x = np.flatnonzero(ahead)[np.argmax(self.clock[ahead])]
+            out |= {"AheadAge": self.age[x], "AheadStops": self.stops[x] - mine, "AheadJustPitted": self.last_pit[x] >= c - 1}
         if behind.any():
-            x = np.flatnonzero(behind)[np.argmin(s_clock[behind])]
-            out["GapBehind"][i] = min(s_clock[x] - now, GAP_CAP_S)
-            out["BehindAge"][i], out["BehindStops"][i] = s_age[x], s_stops[x] - stops[i]
-            out["BehindJustPitted"][i] = s_last_pit[x] >= c - 1
-        out["PositionsLostIfPit"][i] = (behind & (s_clock <= now + PIT_LOSS_S)).sum()
-        out["ThreatBehind"][i] = (behind & (s_last_pit >= c - RECENT_LAPS + 1)).sum()
-        traffic = others & (s_clock > now) & (s_clock < now + PIT_LOSS_S)
-        out["RejoinGap"][i] = min(now + PIT_LOSS_S - s_clock[traffic].max(), GAP_CAP_S) if traffic.any() else GAP_CAP_S
-        mates = others & (team == team[me])
-        if mates.any():
-            out["TeammateAge"][i] = s_age[mates].mean()
-            out["TeamJustPitted"][i] = (s_last_pit[mates] >= s_lap[mates] - RECENT_LAPS + 1).any()
-            out["TeamStopsDiff"][i] = s_stops[mates].mean() - stops[i]
+            x = np.flatnonzero(behind)[np.argmin(self.clock[behind])]
+            out |= {"GapBehind": min(self.clock[x] - now, GAP_CAP_S), "BehindAge": self.age[x],
+                    "BehindStops": self.stops[x] - mine, "BehindJustPitted": self.last_pit[x] >= c - 1}
+        return out
 
-        out["PaceNorm"][i] = np.clip(clean[i] - _median(s_clean[running]), -5, 5)
-        share = float(s_wet[running].mean()) if running.any() else 0.0
-        if np.isfinite(field_pace):
-            pace.append((now, field_pace, share))
-        out["WetShare"][i] = share
-        out["SameTypeShare"][i] = share if wet[i] else 1 - share
-        if pace:
-            earlier = next((p for p in reversed(pace) if p[0] <= now - (RECENT_LAPS - 0.1) * one_lap), pace[0])
-            out["FieldSlow"][i] = one_lap / min(p[1] for p in pace) - 1
-            out["FieldTrend3"][i] = one_lap / earlier[1] - 1
-            out["WetShareChange3"][i] = share - earlier[2]
-        on_wet, on_slick = _median(s_usual[running & s_wet]), _median(s_usual[running & ~s_wet])
-        if np.isfinite(on_wet) and np.isfinite(on_slick):
-            gain = (on_wet - on_slick) / one_lap
-            out["OtherTypeGain"][i] = gain if wet[i] else -gain
+    def teammate(self, i: int) -> dict[str, float]:
+        mates = self.others & (self.laps.team == self.laps.team[self.me])
+        if not mates.any():
+            return {}
+        return {
+            "TeammateAge": self.age[mates].mean(),
+            "TeamJustPitted": (self.last_pit[mates] >= self.lap[mates] - RECENT_LAPS + 1).any(),
+            "TeamStopsDiff": self.stops[mates].mean() - self.laps.stops[i],
+        }
+
+    def speed(self, i: int) -> dict[str, float]:
+        """Pace against the field, the field against its own best, and slicks against wet tyres."""
+        now, one_lap, running, on_wet = self.now, self.one_lap, self.running, self.laps.wet[i]
+        share = float(self.wet[running].mean()) if running.any() else 0.0
+        if np.isfinite(self.field_pace):
+            self.pace.append((now, self.field_pace, share))
+        out = {
+            "PaceNorm": np.clip(self.laps.clean[i] - _median(self.clean[running]), -5, 5),
+            "WetShare": share, "SameTypeShare": share if on_wet else 1 - share,
+        }
+        if self.pace:
+            earlier = next((p for p in reversed(self.pace) if p[0] <= now - (RECENT_LAPS - 0.1) * one_lap), self.pace[0])
+            out |= {"FieldSlow": one_lap / min(p[1] for p in self.pace) - 1, "FieldTrend3": one_lap / earlier[1] - 1,
+                    "WetShareChange3": share - earlier[2]}
+        wets, slicks = _median(self.usual[running & self.wet]), _median(self.usual[running & ~self.wet])
+        if np.isfinite(wets) and np.isfinite(slicks):
+            gain = (wets - slicks) / one_lap
+            out["OtherTypeGain"] = gain if on_wet else -gain
+        return out
+
+
+def _one_race(d: pd.DataFrame) -> pd.DataFrame:
+    laps = _Laps(d)
+    replay = _Replay(laps)
+    out = {name: np.full(len(d), np.nan) for name in FIELD_FILL}
+    for i in laps.order:
+        replay.move_to(i)
+        for part in (replay.safety_car, replay.tyres, replay.rivals, replay.teammate, replay.speed):
+            for name, value in part(i).items():
+                out[name][i] = value
     return pd.DataFrame(out, index=d.index)
 
 

@@ -14,8 +14,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data.qualifying import compute_strategy_preview, compute_sprint_calibration
-from ..components import kpi_row, section_card_close, section_card_open, cached_figure, safe_warn
+from src.data.qualifying import compute_sprint_calibration, compute_strategy_preview
+
+from ..components import cached_figure, kpi_row, safe_warn, section_card_close, section_card_open
 from ..session import SessionData
 from ..theme import COLORS, COMPOUND_COLOR, apply_theme, hex_to_rgba
 
@@ -333,7 +334,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"grid_map_{season}_{gp}",
             lambda: _build_grid_map(preview_df),
         )
-        st.plotly_chart(fig_grid, use_container_width=True, config=_CFG)
+        st.plotly_chart(fig_grid, width="stretch", config=_CFG)
         st.caption(
             "Momentum Score: positive = driver improved consistently Q1→Q2→Q3 and on second Q3 run. "
             "High momentum = likely to push hard early → earlier tyre stress."
@@ -359,7 +360,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 compute_strategy_preview(quali_df, tl, cm), tl
             ),
         )
-        st.plotly_chart(fig_gantt, use_container_width=True, config=_CFG)
+        st.plotly_chart(fig_gantt, width="stretch", config=_CFG)
     except Exception as e:
         safe_warn("Strategy Gantt error", e)
     section_card_close()
@@ -397,7 +398,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                         f"sprint_cal_{season}_{gp}",
                         lambda: _build_sprint_calibration_chart(cal_df),
                     )
-                    st.plotly_chart(fig_cal, use_container_width=True, config=_CFG)
+                    st.plotly_chart(fig_cal, width="stretch", config=_CFG)
                 except Exception as e:
                     safe_warn("Calibration chart error", e)
             with col_b:
@@ -418,7 +419,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                         "Max Stint": "{:.0f} laps",
                         "Δ%": "{:+.1f}%",
                     }),
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
             section_card_close()
@@ -435,7 +436,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 f"q3_delta_{season}_{gp}",
                 lambda: _build_q3_delta_chart(quali_df),
             )
-            st.plotly_chart(fig_delta, use_container_width=True, config=_CFG)
+            st.plotly_chart(fig_delta, width="stretch", config=_CFG)
             st.caption(
                 "Drivers with large positive delta (red) are running the tyre hard — "
                 "expect earlier degradation in the race. "

@@ -50,16 +50,6 @@ def add_strategic_labels(
     return df
 
 
-def filter_strategic_only(df: pd.DataFrame) -> pd.DataFrame:
-    """
-    Remove laps where the upcoming pit stop was safety-car-driven.
-    These are noise for pure strategy learning.
-    """
-    if "SafetyCarPit" not in df.columns:
-        return df
-    return df[df["SafetyCarPit"] == 0].copy()
-
-
 # ---------------------------------------------------------------------------
 # Internal labelers
 # ---------------------------------------------------------------------------
@@ -126,16 +116,3 @@ def _label_deg_cliff(
         mask = df["Compound"] == compound
         cliff[mask] = (df.loc[mask, "DegRate"] > DEG_CLIFF_MULT * median_rate).astype(int)
     return cliff
-
-
-# ---------------------------------------------------------------------------
-# Summary helper
-# ---------------------------------------------------------------------------
-
-def label_summary(df: pd.DataFrame) -> pd.DataFrame:
-    """Print counts of each strategic label."""
-    cols = ["WillPitInN", "StrategicPit", "UndercutLap", "OvercutLap",
-            "SafetyCarPit", "UnderPressure", "DegCliff"]
-    available = [c for c in cols if c in df.columns]
-    summary = {c: int(df[c].sum()) for c in available}
-    return pd.DataFrame.from_dict(summary, orient="index", columns=["Count"])

@@ -109,6 +109,28 @@ def _assign_q_segments(session) -> pd.DataFrame:
 # Core extraction functions
 # ---------------------------------------------------------------------------
 
+def _official_times(year: int, event_name: str) -> pd.DataFrame:
+    """The same table from the published times, for seasons whose laps are behind a login. Tyres are not published."""
+    import fastf1
+
+    from src.data import jolpica
+
+    try:
+        calendar = fastf1.get_event_schedule(year, include_testing=False).set_index("EventName")["RoundNumber"]
+        rows = jolpica.qualifying(year).get(int(calendar[event_name]), [])  # names differ between the two sources
+    except Exception as exc:
+        log.warning("Could not load qualifying for %s %s: %s", year, event_name, exc)
+        return pd.DataFrame()
+    if not rows:
+        return pd.DataFrame()
+    table = pd.DataFrame({
+        "Driver": [r["code"] for r in rows], "GridPos": [r["position"] for r in rows],
+        **{f"Q{n}Seconds": pd.array([r[f"q{n}"] for r in rows], dtype="float64") for n in (1, 2, 3)},
+        "Q2Compound": "UNKNOWN", "IsMandatoryStart": False, "Q3Delta": np.nan,
+    })
+    return _add_scores(table)
+
+
 def extract_quali_df(year: int, event_name: str) -> pd.DataFrame:
     """Load the qualifying session and extract per-driver features.
 
@@ -122,11 +144,10 @@ def extract_quali_df(year: int, event_name: str) -> pd.DataFrame:
 
     try:
         session = load_session(year, event_name, "Q")
+        laps = _assign_q_segments(session)
     except Exception as exc:
-        log.warning("Could not load qualifying for %s %s: %s", year, event_name, exc)
-        return pd.DataFrame()
-
-    laps = _assign_q_segments(session)
+        log.warning("No qualifying laps for %s %s (%s), using the official times", year, event_name, exc)
+        return _official_times(year, event_name)
 
     # ── Results table: grid positions + official Q1/Q2/Q3 times ────────────
     try:
@@ -175,6 +196,11 @@ def extract_quali_df(year: int, event_name: str) -> pd.DataFrame:
 
     results["Q3Delta"] = results["Driver"].map(q3_deltas)
 
+    return _add_scores(results)
+
+
+def _add_scores(results: pd.DataFrame) -> pd.DataFrame:
+    """Gap to pole and how much each driver improved over the session."""
     # ── Gap to P1: Q3 if available, else Q2, else Q1 ────────────────────────
     pole_q3 = results.loc[results["GridPos"] == 1, "Q3Seconds"].values
     pole_q2 = results.loc[results["GridPos"] == 1, "Q2Seconds"].values

@@ -13,11 +13,13 @@ The dashboard's standings module reads from this file; if it is absent,
 load_season_results() falls back to a live Ergast fetch and writes the cache.
 """
 
-import sys
 import os
+import sys
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import argparse
+
 import pandas as pd
 
 from src.data.standings import is_dnf
@@ -121,8 +123,9 @@ def fetch_season_results(year: int, verbose: bool = True) -> pd.DataFrame:
                 all_rows.extend(s_rows)
                 if verbose:
                     print(f"           └ Sprint: {len(s_rows)} drivers")
-        except Exception:
-            pass  # no sprint this round
+        except Exception as exc:  # most rounds have no sprint
+            if verbose:
+                print(f"           └ no sprint: {type(exc).__name__}")
 
     return pd.DataFrame(all_rows) if all_rows else pd.DataFrame()
 

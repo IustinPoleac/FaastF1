@@ -59,6 +59,31 @@ def tyre_wear(laps: pd.DataFrame) -> dict[str, dict]:
     return out
 
 
+def _battle(first: str, lap: int, other: str, by_driver: dict, stops: dict, neutral: set) -> dict | None:
+    """What `first` stopping on `lap` meant for the fight with `other`; None when there was no fight."""
+    mine, theirs, before = by_driver[first], by_driver[other], lap - 1
+    answer = next((s for s in stops[other] if lap < s <= lap + BATTLE_MAX_LAPS), None)
+    if answer is None or before not in theirs.index:
+        return None
+    me, them, after = mine.loc[before], theirs.loc[before], answer + 2
+    gap = float(abs(me["TimeSeconds"] - them["TimeSeconds"]))
+    if abs(me["Position"] - them["Position"]) != 1 or gap > BATTLE_GAP_S or {lap, answer} & neutral:
+        return None
+    if after not in mine.index or after not in theirs.index:
+        return None
+    if any(lap < s <= after for s in stops[first]):
+        return None  # stopped again straight away, so nothing was decided
+    undercut = me["Position"] > them["Position"]
+    chaser, target = (first, other) if undercut else (other, first)
+    lead = float(by_driver[target].loc[after, "TimeSeconds"] - by_driver[chaser].loc[after, "TimeSeconds"])
+    return {
+        "kind": "undercut" if undercut else "overcut", "chaser": chaser, "target": target,
+        "chaserLap": int(lap if undercut else answer), "targetLap": int(answer if undercut else lap),
+        "place": int(min(me["Position"], them["Position"])),
+        "before": round(gap, 1), "after": round(lead, 1), "worked": lead > 0,
+    }
+
+
 def stop_battles(laps: pd.DataFrame) -> list[dict]:
     """Pairs that ran nose to tail and stopped within a few laps of each other.
 
@@ -69,39 +94,9 @@ def stop_battles(laps: pd.DataFrame) -> list[dict]:
     by_driver = {d: g.set_index("LapNumber").sort_index() for d, g in laps.groupby("Driver")}
     neutral = set(laps.loc[(laps["SafetyCar"] == 1) | (laps["VSC"] == 1), "LapNumber"])
     stops = {d: g.index[g["PitStop"] == 1].tolist() for d, g in by_driver.items()}
-    found = []
-    for first, first_stops in stops.items():
-        for lap in first_stops:
-            before = lap - 1
-            if before not in by_driver[first].index:
-                continue
-            me = by_driver[first].loc[before]
-            for other, other_stops in stops.items():
-                if other == first or before not in by_driver[other].index:
-                    continue
-                answer = next((s for s in other_stops if lap < s <= lap + BATTLE_MAX_LAPS), None)
-                if answer is None:
-                    continue
-                them = by_driver[other].loc[before]
-                if abs(me["Position"] - them["Position"]) != 1:
-                    continue
-                gap = float(abs(me["TimeSeconds"] - them["TimeSeconds"]))
-                after = answer + 2
-                if gap > BATTLE_GAP_S or {lap, answer} & neutral:
-                    continue
-                if after not in by_driver[first].index or after not in by_driver[other].index:
-                    continue
-                if any(lap < s <= after for s in first_stops):
-                    continue  # stopped again straight away, so nothing was decided
-                undercut = me["Position"] > them["Position"]
-                chaser, target = (first, other) if undercut else (other, first)
-                lead = float(by_driver[target].loc[after, "TimeSeconds"] - by_driver[chaser].loc[after, "TimeSeconds"])
-                found.append({
-                    "kind": "undercut" if undercut else "overcut", "chaser": chaser, "target": target,
-                    "chaserLap": int(lap if undercut else answer), "targetLap": int(answer if undercut else lap),
-                    "place": int(min(me["Position"], them["Position"])),
-                    "before": round(gap, 1), "after": round(lead, 1), "worked": lead > 0,
-                })
+    pairs = [(first, lap, other) for first, own in stops.items() for lap in own if lap - 1 in by_driver[first].index
+             for other in stops if other != first]
+    found = [b for b in (_battle(*pair, by_driver, stops, neutral) for pair in pairs) if b]
     return sorted(found, key=lambda b: (min(b["chaserLap"], b["targetLap"]), b["place"]))
 
 
