@@ -1,0 +1,5 @@
+# Only to rerun experiments/compare_models.py. About 2 GB, mostly torch.
+-r ../requirements.txt
+lightgbm==4.7.0
+torch==2.16.0
+setuptools==84.2.1  # pulled in by torch; older versions have security holes

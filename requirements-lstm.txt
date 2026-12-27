@@ -1,2 +1,0 @@
-# Optional second model (BiLSTM). Adds about 2 GB, so it is not in requirements.txt.
-torch==2.11.0
