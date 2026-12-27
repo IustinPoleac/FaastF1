@@ -71,48 +71,64 @@ class SiteExport:
         self.results = {s["year"]: s for s in known.get("seasons", [])}
         self.reasons = known.get("reasons", [])
 
-    def season(self, year: int) -> None:
+    def season(self, year: int, rebuild: bool = False) -> None:
+        """Add the races that are not on the site yet, or all of them again, and update results and standings."""
         weekends, colors = weekend_facts(year), {}
-        predicted, model, incomplete = [], None, False
+        predicted, model = [], None
         for event in fastf1.get_event_schedule(year, include_testing=False).itertuples():
             if event.EventDate > pd.Timestamp.now():
                 break
-            try:
-                race = load_race(year, event.EventName)
-            except Exception as exc:
-                log.warning("  skip %s: %s", event.EventName, type(exc).__name__)
-                incomplete = incomplete or files.slugify(year, event.EventName) in self.index
+            slug, weekend = files.slugify(year, event.EventName), weekends[int(event.RoundNumber)]
+            published = slug in self.index
+            race = self._laps(year, event, slug, weekend) if rebuild or not published else None
+            if race is None and not published:
                 continue
-            weekend = weekends[int(event.RoundNumber)]
-            if not weekend["results"]:
-                log.warning("  skip %s: no official result yet", event.EventName)
-                continue
-            laps, used = self.race(year, event, race, weekend, colors)
-            if used is not None:
-                predicted.append(laps)
+            meta = self._meta(year, event, race.all_laps, weekend["venue"]) if race else self.index[slug]
+            used = fit_pair(self.history[self.history["Date"] < event.EventDate]) if meta["scored"] else None
+            if race:
+                self._write_race(race, used, meta, weekend, colors)
+            else:
+                self._keep_colors(slug, colors)
+            if used:
                 model = used
-        if incomplete:
-            log.warning("A race already on the site did not load; keeping the old %d test results", year)
-        elif predicted:
+                laps = modelling_rows(self.history[self.history["Date"] == event.EventDate])
+                predicted.append(laps.assign(Chance=used.pit.predict_proba(prepare_X_y(laps)[0])[:, 1], Wet=meta["wet"]))
+        if predicted:
             self._score(year, pd.concat(predicted, ignore_index=True), model)
         self._standings(year, colors)
 
-    def race(self, year: int, event, race: RaceFrames, weekend: dict, colors: dict) -> tuple[pd.DataFrame | None, StrategyModel | None]:
-        """Write the files of one race. Returns its scored laps and the model that predicted them."""
-        meta = self._meta(year, event, race.all_laps, weekend["venue"])
-        model = fit_pair(self.history[self.history["Date"] < event.EventDate]) if meta["scored"] else None
-        full, extra, summary = export_race(race, model, meta, weekend, colors)
+    @staticmethod
+    def _laps(year: int, event, slug: str, weekend: dict) -> RaceFrames | None:
+        """The race, or None when it is not ready or when the site already has it more completely."""
+        if not weekend["results"]:
+            log.warning("  skip %s: no official result yet", event.EventName)
+            return None
+        try:
+            race = load_race(year, event.EventName)
+        except Exception as exc:
+            log.warning("  skip %s: %s", event.EventName, type(exc).__name__)
+            return None
+        # Some races were collected from an archive that has closed since. The second source has fewer cars for them.
+        known = sum(len(d["lap"]) for d in files.read(f"races/{slug}.json", {}).get("drivers", []))
+        if race.source == "live" and len(race.features) < known:
+            log.warning("  keep %s: the download has %d laps, the site %d", event.EventName, len(race.features), known)
+            return None
+        return race
+
+    def _write_race(self, race: RaceFrames, model: StrategyModel | None, meta: dict, weekend: dict, colors: dict) -> None:
         slug = meta["slug"]
+        full, extra, summary = export_race(race, model, meta, weekend, colors)
         files.write(f"races/{slug}.json", full)
         files.write(f"races/{slug}.detail.json", extra)
-        export_track(slug, year, event.EventName, event.EventDate)
+        export_track(slug, meta["year"], meta["event"], pd.Timestamp(meta["date"]))
         self.index[slug] = summary
-        if model is None:
-            log.info("  %s: no predictions", slug)
-            return None, None
-        log.info("  %s: %s of %s stops flagged", slug, summary["flagged"], summary["scoredStops"])
-        rows = modelling_rows(race.features)
-        return rows.assign(Chance=model.pit.predict_proba(prepare_X_y(rows)[0])[:, 1], Wet=meta["wet"]), model
+        log.info("  %s: %s", slug, f"{summary['flagged']} of {summary['scoredStops']} stops flagged" if model else "no predictions")
+
+    @staticmethod
+    def _keep_colors(slug: str, colors: dict[str, str]) -> None:
+        for d in files.read(f"races/{slug}.json", {}).get("drivers", []):
+            if d["color"] != NO_TEAM_COLOR:
+                colors.setdefault(d["team"], d["color"])
 
     @staticmethod
     def _meta(year: int, event, laps: pd.DataFrame, venue: dict) -> dict:

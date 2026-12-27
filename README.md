@@ -72,7 +72,7 @@ practice pace, pit lane time as an input, and team radio (only 5% of stops had a
 
 ## How it is tested
 
-- **Python, 111 tests.** Races cut off at the moment of a prediction must give the same inputs
+- **Python, 113 tests.** Races cut off at the moment of a prediction must give the same inputs
   (`tests/test_field.py`). Two real races, one dry and one wet, are exported again and compared with what is on the
   site. Every tab of the dashboard is opened. Nothing in the tests uses the internet.
 - **Browser, 66 tests** on a desktop and a phone screen: every kind of page in both themes, the replay against its data
@@ -104,6 +104,7 @@ For the AI strategist, also install `requirements-agent.txt` and put `ANTHROPIC_
 | Job | Command |
 | --- | --- |
 | Add new races to the site | `python scripts/export_site.py --years 2026` |
+| Do all races again after changing the model | the same with every year and `--rebuild` |
 | Train and test the saved models | `python -m src.models.pitstop` |
 | Compare algorithms | `python experiments/compare_models.py` |
 | See whether new races differ from the training data | `python -m src.monitoring.run --year 2026` |

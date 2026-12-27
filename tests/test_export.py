@@ -1,6 +1,7 @@
 """The website's files: do they still follow from the laps, and does nobody look into the future?"""
 
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -122,22 +123,53 @@ def test_every_race_is_predicted_from_earlier_races_only(one_season):
     assert [r["slug"] for r in read["2026.json"]["rounds"]] == ["2026-austrian", "2026-bahrain"]
 
 
-def test_a_race_that_does_not_load_keeps_the_old_results(one_season, monkeypatch):
-    season.SiteExport(2026).season(2026)
-    files.write("races.json", [{"slug": "2026-austrian", "year": 2026, "round": 8, "date": "2026-06-28"}])
-    files.write("model.json", {"seasons": [{"year": 2026, "stops": 1}], "reasons": []})
+def _written(folder) -> dict[str, str]:
+    return {p.name: p.read_text(encoding="utf-8") for p in folder.rglob("*.json")}
+
+
+def _run(**kwargs) -> None:
+    site = season.SiteExport(2026)
+    site.season(2026, **kwargs)
+    site.finish()
+
+
+def test_races_on_the_site_are_left_alone(one_season, monkeypatch):
+    """The weekly update starts without the old laps, and some of them can no longer be downloaded completely."""
+    _run()
+    before = _written(one_season.folder)
+    monkeypatch.setattr(season, "load_race", lambda *_: pytest.fail("an old race was loaded again"))
+    _run()
+    assert _written(one_season.folder) == before
+
+
+def test_a_poorer_download_never_replaces_a_race(one_season, monkeypatch):
+    _run()
+    before = _written(one_season.folder)
     load = season.load_race
 
-    def broken(year, event):
-        if event == "Austrian Grand Prix":
+    def second_source(year, event):
+        race = load(year, event)
+        return replace(race, source="live", features=race.features[race.features["Driver"] != "VER"])
+
+    monkeypatch.setattr(season, "load_race", second_source)
+    _run(rebuild=True)
+    assert _written(one_season.folder) == before
+
+
+def test_a_new_race_that_does_not_load_is_added_later(one_season, monkeypatch):
+    load = season.load_race
+
+    def feed(year, event):
+        if event == "Bahrain Grand Prix":
             raise ConnectionError("feed is down")
         return load(year, event)
 
-    monkeypatch.setattr(season, "load_race", broken)
-    site = season.SiteExport(2026)
-    site.season(2026)
-    assert site.results[2026] == {"year": 2026, "stops": 1}
-    assert "2026-austrian" in site.index
+    monkeypatch.setattr(season, "load_race", feed)
+    _run()
+    assert set(season.SiteExport(2026).index) == {"2026-austrian"}
+    monkeypatch.setattr(season, "load_race", load)
+    _run()
+    assert set(season.SiteExport(2026).index) == {"2026-austrian", "2026-bahrain"}
 
 
 @pytest.mark.parametrize(("event", "slug"), [("São Paulo Grand Prix", "2026-sao-paulo"), ("70th Anniversary Grand Prix", "2026-70th-anniversary")])
