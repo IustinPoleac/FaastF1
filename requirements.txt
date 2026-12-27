@@ -1,15 +1,15 @@
 # Everything the site export and the dashboard need. Versions are exact, so a build today and a
 # build next year install the same thing. Dependabot proposes updates, security.yml checks them.
 streamlit==1.69.0
-plotly==6.7.0
+plotly==7.2.0
 
 # Race data
-fastf1==3.8.2
+fastf1==3.10.0
 requests==2.34.2
-pyarrow==24.0.0
+pyarrow==26.0.1
 
 # Numbers and models
-numpy==2.4.3
+numpy==2.4.6
 pandas==2.3.3
 scipy==1.18.1
 scikit-learn==1.8.0

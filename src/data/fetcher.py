@@ -30,7 +30,7 @@ def init_cache(cache_dir: str | None = None) -> str:
     target = cache_dir or CACHE_DIR
     if not _CACHE_INITIALISED:
         os.makedirs(target, exist_ok=True)
-        fastf1.Cache.enable_cache(target)
+        fastf1.Cache.configure(cache_dir=target)
         _CACHE_INITIALISED = True
         log.debug("FastF1 cache enabled at %s", target)
     return target
