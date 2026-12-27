@@ -20,6 +20,8 @@ updates:
     cooldown: { default-days: 7 }
     groups:
       website: { patterns: ["*"] }
+    ignore:
+      - { dependency-name: typescript, update-types: ["version-update:semver-major"] }  # Astro's checker needs 5
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: monthly }
@@ -30,3 +32,6 @@ updates:
     directories: ["/", "/api"]
     schedule: { interval: monthly }
     cooldown: { default-days: 7 }
+    ignore:
+      # The same Python as in the checks; move both together.
+      - { dependency-name: python, update-types: ["version-update:semver-major", "version-update:semver-minor"] }

@@ -2,8 +2,8 @@ name: publish
 
 # Puts the website (web/) on GitHub Pages and the Docker images on ghcr.io, but only after all checks pass.
 #   - on every push to main
-#   - every Monday: adds the races run since the last update. The model is trained again before every
-#     race of the season on all races before it. New data is tested before it is saved.
+#   - every Monday: adds the races run since the last update, each predicted by a model trained on all
+#     races before it. Races already on the site stay as they are. New data is tested before it is saved.
 #   - by hand from the Actions tab
 #
 # One-time setup: repository Settings > Pages > Source: GitHub Actions.
