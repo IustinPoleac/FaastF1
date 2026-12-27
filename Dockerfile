@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM python:3.13.18-slim
+FROM python:3.15.2-slim
 
 # FastF1 and Streamlit look for a home folder; appuser has none.
 ENV HOME=/tmp
