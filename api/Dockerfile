@@ -1,9 +1,8 @@
 # syntax=docker/dockerfile:1
-# Lightweight API image — XGBoost + FastAPI only, no Streamlit or torch.
+# Lightweight API image — XGBoost + FastAPI only, no Streamlit.
 # Built from project root: docker build -f api/Dockerfile -t faastf1-api .
 
-ARG PYTHON_VERSION=3.13.7
-FROM python:${PYTHON_VERSION}-slim AS base
+FROM python:3.13.18-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
@@ -22,11 +21,11 @@ RUN adduser \
 
 RUN --mount=type=cache,target=/root/.cache/pip \
     --mount=type=bind,source=api/requirements.txt,target=requirements.txt \
-    python -m pip install -r requirements.txt
+    python -m pip install -r requirements.txt && python -m pip uninstall -y nvidia-nccl-cu12  # half a gigabyte, only for training on GPUs
 
 USER appuser
 
-# Copy only what the API needs — avoids pulling in node_modules, playwright, etc.
+# Copy only what the API needs.
 COPY --chown=appuser:appuser src/ ./src/
 COPY --chown=appuser:appuser api/ ./api/
 COPY --chown=appuser:appuser artifacts/ ./artifacts/

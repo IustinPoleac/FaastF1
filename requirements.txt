@@ -1,34 +1,20 @@
-# FaastF1 — Strategy Terminal runtime dependencies.
-#
-# Versions are PINNED to the validated environment for reproducible, tamper-
-# resistant builds (floating ranges can silently pull a compromised release).
-# Regenerate with `pip freeze` after intentional upgrades, and run `pip-audit`
-# in CI to catch known CVEs. For full supply-chain integrity, compile a hashed
-# lockfile (e.g. `pip-compile --generate-hashes`) and install with
-# `pip install --require-hashes`.
+# Everything the site export and the dashboard need. Versions are exact, so a build today and a
+# build next year install the same thing. Dependabot proposes updates, security.yml checks them.
+streamlit==1.69.0
+plotly==6.7.0
 
-# Web app
-streamlit==1.56.0
-
-# F1 data + storage
+# Race data
 fastf1==3.8.2
 requests==2.34.2
 pyarrow==24.0.0
 
-# Numerics + data
+# Numbers and models
 numpy==2.4.3
 pandas==2.3.3
-scikit-learn==1.8.0
 scipy==1.18.1
-
-# Models
+scikit-learn==1.8.0
 xgboost==3.2.0
-# The optional neural network needs torch: requirements-lstm.txt
 
-# Charts
-plotly==6.7.0
-
-# Transitive dependency security pins
-# msgpack: pulled in transitively; pinned to the patched release for
-# GHSA-6v7p-g79w-8964 (use-after-free DoS on Unpacker reuse, fixed in 1.2.1).
-msgpack==1.2.1
+# Not used directly: pinned because older versions, which others would install, have security holes.
+pillow==13.0.0
+msgpack==1.2.4

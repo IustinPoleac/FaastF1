@@ -1,29 +1,12 @@
-"""
-F1 Race Strategist agent — Claude + RAG.
+"""The AI strategist: one call to Claude with the race, the prediction and fitting passages as context.
 
-The agent wraps:
-  1. A RAG retriever (ChromaDB) that fetches relevant regulations + strategy patterns
-  2. An Anthropic Claude call that synthesises retrieved context + current race state
-
-If ANTHROPIC_API_KEY is not set, the module falls back gracefully — the UI
-shows a clear configuration message rather than crashing.
-
-Usage:
-    agent = StrategyAgent()
-    if agent.available:
-        response = agent.ask(
-            query="Should Hamilton pit now?",
-            prediction_context="Lap 32, MEDIUM tyre age 18, pit prob 0.82...",
-            race_context="2023 Bahrain GP, track temp 32°C, SC on laps 12-15",
-            history=[{"role": "user", "content": "..."}, ...],
-        )
+Without an ANTHROPIC_API_KEY it reports itself as unavailable and the dashboard explains how to set one.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from typing import Optional
 
 log = logging.getLogger(__name__)
 
@@ -82,13 +65,13 @@ class StrategyAgent:
         model: str = os.environ.get("FAASTF1_CLAUDE_MODEL", "claude-sonnet-5-6"),
         max_tokens: int = 512,
     ) -> str:
-        """Send a strategy question to Claude with RAG context.
+        """Send a strategy question to Claude, with everything known about the moment.
 
         Args:
             query: The user's question.
             prediction_context: Current model prediction summary (from documents.build_prediction_context).
             race_context: Brief race state summary (GP name, lap, conditions).
-            retrieved_docs: Passages retrieved from ChromaDB for this query.
+            retrieved_docs: Passages of the strategy library that fit the question.
             history: Prior conversation turns as {"role": ..., "content": ...} dicts.
             model: Claude model ID.
             max_tokens: Maximum response length.

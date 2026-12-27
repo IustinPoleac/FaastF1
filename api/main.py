@@ -17,12 +17,11 @@ import hashlib
 import logging
 import os
 import sys
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Optional
 
 import numpy as np
 import pandas as pd
-from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
@@ -80,7 +79,7 @@ app = FastAPI(
 )
 
 
-def _file_hash(path: str) -> Optional[str]:
+def _file_hash(path: str) -> str | None:
     """SHA-256 of a file, truncated to 12 hex chars for display."""
     if not os.path.exists(path):
         return None
@@ -129,8 +128,8 @@ class HealthResponse(BaseModel):
     status: str
     binary_model_loaded: bool
     multi_model_loaded: bool
-    binary_model_version: Optional[str] = None
-    multi_model_version: Optional[str] = None
+    binary_model_version: str | None = None
+    multi_model_version: str | None = None
 
 
 # Upper bound on rows per /predict/raw call. The dashboard calls this per driver
