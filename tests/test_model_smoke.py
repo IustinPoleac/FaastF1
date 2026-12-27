@@ -61,8 +61,9 @@ def _dummy_X(n_rows: int = 5) -> np.ndarray:
 
 @SKIP_BINARY
 def test_binary_model_loads():
-    from src.models.pitstop import load_binary
     import xgboost as xgb
+
+    from src.models.pitstop import load_binary
 
     model = load_binary()
     assert isinstance(model, xgb.XGBClassifier)
@@ -112,7 +113,7 @@ def test_predict_with_uncertainty_structure():
 # ---------------------------------------------------------------------------
 
 def test_save_and_load_reference_stats(tmp_path):
-    from src.monitoring.drift import save_reference_stats, compute_drift_report
+    from src.monitoring.drift import compute_drift_report, save_reference_stats
 
     rng = np.random.default_rng(42)
     cols = get_feature_columns()
@@ -129,7 +130,7 @@ def test_save_and_load_reference_stats(tmp_path):
 
 def test_drift_detection_detects_shift(tmp_path):
     """A distribution that has shifted significantly should trigger an alert."""
-    from src.monitoring.drift import save_reference_stats, compute_drift_report
+    from src.monitoring.drift import compute_drift_report, save_reference_stats
 
     rng = np.random.default_rng(0)
     cols = get_feature_columns()
@@ -179,7 +180,6 @@ def api_client(monkeypatch):
     def _fake_uncertainty(model, X, alpha=0.10, mode="binary"):
         n = len(X)
         probs = model.predict_proba(X)
-        n_classes = probs.shape[1]
         return {
             "probs": probs,
             "pred_class": np.argmax(probs, axis=1),
@@ -230,9 +230,10 @@ def test_api_predict_batch(api_client):
 
 def test_api_predict_no_models_returns_503():
     """Without mocking, models are None → 503."""
-    import api.main as api_module
+
     from fastapi.testclient import TestClient
-    import importlib
+
+    import api.main as api_module
 
     # Fresh import state: models are None
     original_binary = api_module._binary_model
@@ -309,7 +310,7 @@ class _FakeBinaryModel:
 def test_predict_pitstop_local_when_no_api(monkeypatch):
     """With FAASTF1_API_URL unset, inference uses the passed-in model."""
     monkeypatch.delenv("FAASTF1_API_URL", raising=False)
-    from src.app.dashboard.inference import predict_pitstop, api_url
+    from src.app.dashboard.inference import api_url, predict_pitstop
 
     assert api_url() is None
     cols = get_feature_columns()
@@ -322,7 +323,7 @@ def test_predict_pitstop_local_when_no_api(monkeypatch):
 def test_predict_pitstop_falls_back_when_api_unreachable(monkeypatch):
     """A configured-but-dead API must fall back to the local model, not raise."""
     monkeypatch.setenv("FAASTF1_API_URL", "http://127.0.0.1:59999")
-    from src.app.dashboard.inference import predict_pitstop, api_url
+    from src.app.dashboard.inference import api_url, predict_pitstop
 
     assert api_url() == "http://127.0.0.1:59999"
     cols = get_feature_columns()
