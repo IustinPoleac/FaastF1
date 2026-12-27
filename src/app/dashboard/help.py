@@ -14,6 +14,7 @@ not in a separate help page nobody reads.
 from __future__ import annotations
 
 import streamlit as st
+
 from .theme import COLORS
 
 # ---------------------------------------------------------------------------
@@ -132,9 +133,9 @@ GLOSSARY: dict[str, str] = {
         "laps without one. If a new season differs from the past, coverage can drop below target."
     ),
     "RAG (Retrieval-Augmented Generation)": (
-        "The AI Strategist searches a knowledge base of F1 regulations and historical race "
-        "summaries before answering. This grounds its answers in specific facts rather than "
-        "general language model knowledge — reducing hallucinations."
+        "Before answering, the AI Strategist looks up passages about the rules and strategy, plus a "
+        "summary of this race, and gets them along with your question. That grounds its answer in "
+        "specific facts rather than general knowledge."
     ),
     "Drift (data drift)": (
         "When the patterns in new race data start to differ from the data the model was "
@@ -169,28 +170,6 @@ def tab_intro(title: str, plain: str, details: str = "") -> None:
     )
 
 
-def concept_tip(term: str, *, label: str | None = None) -> None:
-    """Render a small inline '?' tooltip for a glossary term.
-
-    Shows a collapsed expander with the plain-English definition.
-    Use next to any KPI or label that has a technical name.
-
-    Args:
-        term:  Key in GLOSSARY.
-        label: Override display text (default: the term itself).
-    """
-    definition = GLOSSARY.get(term)
-    if not definition:
-        return
-    display = label or term
-    with st.expander(f'ⓘ  What is "{display}"?', expanded=False):
-        st.markdown(
-            f'<p style="font-size:12px;color:{COLORS["text_2"]};line-height:1.6;">'
-            f"{definition}</p>",
-            unsafe_allow_html=True,
-        )
-
-
 def glossary_expander(terms: list[str] | None = None) -> None:
     """Render a collapsible glossary section for the given terms (or all terms).
 
@@ -211,31 +190,3 @@ def glossary_expander(terms: list[str] | None = None) -> None:
                 f'</div>',
                 unsafe_allow_html=True,
             )
-
-
-def plain_label(technical: str, plain: str) -> str:
-    """Return '{plain} ({technical})' for labels shown to mixed audiences.
-
-    Keeps the technical name for experts while explaining it for newcomers.
-    Example: plain_label("TyreAge", "Laps on current tyres") → "Laps on current tyres (TyreAge)"
-    """
-    return f"{plain}"
-
-
-def race_explainer(gp: str, season: int, total_laps: int, n_drivers: int) -> None:
-    """One-paragraph plain-English context for a race, shown in the overview."""
-    st.markdown(
-        f'<div style="background:{COLORS["surface"]};border:1px solid {COLORS["line"]}; '
-        f'border-radius:6px;padding:12px 16px;margin-bottom:16px;">'
-        f'<p style="margin:0;font-size:12px;color:{COLORS["text_2"]};line-height:1.7;">'
-        f'<strong style="color:{COLORS["text"]};">About this race.</strong> '
-        f'The {season} {gp} was a {total_laps}-lap Formula 1 race with {n_drivers} drivers. '
-        f'Use the tabs above to explore tyre strategies, pit stop timing, and driver performance. '
-        f'The model predicts when each driver is likely to stop for new tyres based on '
-        f'their tyre age, pace, and gap to the cars around them. '
-        f'<span style="color:{COLORS["text_3"]};">Hover over any chart for lap-by-lap details. '
-        f'Use the driver selector in the sidebar to focus on one driver.</span>'
-        f'</p>'
-        f'</div>',
-        unsafe_allow_html=True,
-    )

@@ -86,13 +86,6 @@ def get_track_status(session: fastf1.core.Session) -> pd.DataFrame:
         return pd.DataFrame(columns=["Time", "Status"])
 
 
-def get_pit_stops(session: fastf1.core.Session) -> pd.DataFrame:
-    laps = session.laps.copy()
-    pit_laps = laps[laps["PitInTime"].notna()][["Driver", "LapNumber", "PitInTime"]].copy()
-    pit_laps = pit_laps.rename(columns={"LapNumber": "PitLapNumber"})
-    return pit_laps.reset_index(drop=True)
-
-
 def normalize_laps(laps: pd.DataFrame) -> pd.DataFrame:
     """Ensure a consistent schema on any laps DataFrame before enrichment.
 

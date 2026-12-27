@@ -15,7 +15,7 @@ PSI thresholds (industry standard):
 import json
 import logging
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
@@ -53,7 +53,7 @@ def save_reference_stats(df: pd.DataFrame, path: str) -> None:
     """
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     payload: dict = {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "n_samples": int(len(df)),
         "features": {},
     }
@@ -147,7 +147,7 @@ def compute_drift_report(current_df: pd.DataFrame, reference_path: str) -> dict:
         overall = "ok"
 
     return {
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "reference_generated_at": reference.get("generated_at"),
         "overall_status": overall,
         "alerted_features": alerted,

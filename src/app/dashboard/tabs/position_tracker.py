@@ -6,10 +6,9 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from ..components import cached_figure, kpi_row, section_card_close, section_card_open, safe_warn
+from ..components import cached_figure, kpi_row, safe_warn, section_card_close, section_card_open
 from ..session import SessionData
 from ..theme import COLORS, apply_theme, driver_colors, empty_fig
-
 
 # Fallback palette for drivers without a known team
 _DRIVER_PALETTE = [
@@ -182,7 +181,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             f"pos_chart_{season}_{gp}_{sel_key}",
             lambda: _position_chart(pos_laps, selected),
         )
-        st.plotly_chart(fig_pos, use_container_width=True, config={"displayModeBar": False})
+        st.plotly_chart(fig_pos, width="stretch", config={"displayModeBar": False})
     except (KeyError, ValueError) as e:
         safe_warn("Chart error", e)
     section_card_close()
@@ -196,7 +195,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 f"pos_gain_{season}_{gp}_{sel_key}",
                 lambda: _gains_chart(pos_laps, selected),
             )
-            st.plotly_chart(fig_gain, use_container_width=True, config={"displayModeBar": False})
+            st.plotly_chart(fig_gain, width="stretch", config={"displayModeBar": False})
         except (KeyError, ValueError) as e:
             safe_warn("Chart error", e)
         section_card_close()
@@ -219,7 +218,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                     .sort_values("Pos")
                     .reset_index(drop=True)
                 )
-                st.dataframe(summary, use_container_width=True, hide_index=True)
+                st.dataframe(summary, width="stretch", hide_index=True)
         except (KeyError, ValueError) as e:
             safe_warn("Table error", e)
         section_card_close()

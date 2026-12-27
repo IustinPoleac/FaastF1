@@ -2,7 +2,6 @@
 
 import logging
 
-import numpy as np
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 
@@ -73,44 +72,11 @@ def get_compound_deg_summary(deg_df: pd.DataFrame) -> pd.DataFrame:
     )
 
 
-def predict_lap_time(base_time: float, deg_rate: float, tyre_ages: np.ndarray) -> np.ndarray:
-    """Project lap times given degradation rate and tyre age array."""
-    return base_time + deg_rate * tyre_ages
-
-
-def add_deg_rate_feature(laps: pd.DataFrame) -> pd.DataFrame:
-    """Compute and attach 'DegRate' per lap row by fitting degradation per stint.
-
-    Groups by (Year, EventName, Driver, Compound, Stint) when those columns
-    exist so multi-race frames never collapse stints across different GPs.
-    """
-    laps = laps.copy()
-    laps = ensure_lap_time_seconds(laps)
-    tyre_age_col = "TyreLife" if "TyreLife" in laps.columns else "TyreAge"
-    if tyre_age_col not in laps.columns:
-        log.warning("Neither TyreLife nor TyreAge found; DegRate column will be all NaN.")
-        laps["DegRate"] = np.nan
-        return laps
-    laps["DegRate"] = np.nan
-    keys = _race_scoped_keys(laps, ["Driver", "Compound", "Stint"])
-
-    for _, group in laps.groupby(keys, sort=False):
-        group = group.dropna(subset=["LapTimeSeconds", tyre_age_col])
-        if len(group) < 5:
-            continue
-        x = group[tyre_age_col].values.reshape(-1, 1).astype(float)
-        y = group["LapTimeSeconds"].values.astype(float)
-        model = LinearRegression().fit(x, y)
-        laps.loc[group.index, "DegRate"] = model.coef_[0]
-
-    return laps
-
-
 if __name__ == "__main__":
     import sys
     sys.path.insert(0, ".")
     logging.basicConfig(level=logging.INFO)
-    from src.data.fetcher import load_session, get_laps
+    from src.data.fetcher import get_laps, load_session
 
     log.info("Fitting degradation rates for 2023 Bahrain GP…")
     session = load_session(2023, "Bahrain Grand Prix")

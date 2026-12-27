@@ -263,13 +263,6 @@ def load_multiclass() -> StrategyModel:
     return StrategyModel(_load_xgb(BINARY_MODEL_PATH), _load_xgb(MULTI_MODEL_PATH))
 
 
-def load_metrics() -> dict:
-    if not os.path.exists(METRICS_PATH):
-        return {}
-    with open(METRICS_PATH, encoding="utf-8") as fh:
-        return json.load(fh)
-
-
 def get_shap_values(model: xgb.XGBClassifier, X: np.ndarray) -> np.ndarray:
     """Exact SHAP contributions (log-odds) per row and feature.
 
@@ -327,8 +320,8 @@ def score_season(model: StrategyModel, scores: dict, df: pd.DataFrame, threshold
 def main() -> None:
     from src.config import PIT_DECISION_THRESHOLD, TEST_YEARS, TRAIN_YEARS
     from src.data.history import load_history, update_history
-    from src.monitoring.drift import save_reference_stats
     from src.data.processor import get_feature_columns
+    from src.monitoring.drift import save_reference_stats
 
     log.info("Training on %s, testing on %s", TRAIN_YEARS, TEST_YEARS)
     update_history(TRAIN_YEARS + TEST_YEARS)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import numpy as np
 
 from src.config import KF_CLIFF_THRESHOLD
+
 from ..session import SessionData
 
 

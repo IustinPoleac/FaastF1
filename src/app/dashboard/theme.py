@@ -7,7 +7,6 @@ from pathlib import Path
 import pandas as pd
 import plotly.graph_objects as go
 
-
 COLORS: dict[str, str] = {
     "bg":         "#0F0F0F",
     "surface":    "#1A1A1A",

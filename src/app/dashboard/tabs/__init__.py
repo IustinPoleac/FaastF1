@@ -10,17 +10,17 @@ from __future__ import annotations
 
 import streamlit as st
 
-from .overview import render as _render_overview
-from .degradation import render as _render_degradation
-from .pit_probability import render as _render_pit_probability
-from .strategy_timeline import render as _render_strategy_timeline
-from .compound_rec import render as _render_compound_rec
-from .shap_explain import render as _render_shap_explain
-from .head_to_head import render as _render_head_to_head
-from .position_tracker import render as _render_position_tracker
-from .season_standings import render as _render_season_standings
-from .qualifying import render as _render_qualifying
 from .ai_strategist import render as _render_ai_strategist
+from .compound_rec import render as _render_compound_rec
+from .degradation import render as _render_degradation
+from .head_to_head import render as _render_head_to_head
+from .overview import render as _render_overview
+from .pit_probability import render as _render_pit_probability
+from .position_tracker import render as _render_position_tracker
+from .qualifying import render as _render_qualifying
+from .season_standings import render as _render_season_standings
+from .shap_explain import render as _render_shap_explain
+from .strategy_timeline import render as _render_strategy_timeline
 
 
 def _maybe_fragment(fn):

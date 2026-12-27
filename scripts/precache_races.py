@@ -14,11 +14,11 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-import fastf1  # noqa: E402
+import fastf1
 
-from src.data.cache import RACE_DIR  # noqa: E402
-from src.data.fetcher import init_cache  # noqa: E402
-from src.data.races import load_race  # noqa: E402
+from src.data.cache import RACE_DIR
+from src.data.fetcher import init_cache
+from src.data.races import load_race
 
 
 def main() -> None:

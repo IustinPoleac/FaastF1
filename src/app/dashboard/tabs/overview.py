@@ -8,9 +8,9 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from ..components import cached_figure, kpi_row, section_card_close, section_card_open, safe_warn
+from ..components import cached_figure, kpi_row, safe_warn, section_card_close, section_card_open
 from ..session import SessionData
-from ..theme import COLORS, COMPOUND_COLOR, apply_theme, hex_to_rgba, compound_pattern, empty_fig
+from ..theme import COLORS, COMPOUND_COLOR, apply_theme, compound_pattern, empty_fig, hex_to_rgba
 from ._helpers import fmt_lap
 from ._metrics import avg_pit_lap as _avg_pit_lap
 from ._metrics import driver_pits as _driver_pits
@@ -84,7 +84,6 @@ def _pace_heatmap(laps: pd.DataFrame) -> go.Figure:
     else:
         drivers_order = sorted(delta.index.tolist())
     z_delta = delta.reindex(index=drivers_order, columns=laps_order)
-    is_pit  = z_delta.isna()
     z_pace = z_delta.values
     # Flip only the color driver so faster laps (negative delta) render green
     # while placing green on the top side of the colorbar as requested.
@@ -116,8 +115,6 @@ def _pace_heatmap(laps: pd.DataFrame) -> go.Figure:
         hovertemplate="<b>%{y}</b> Lap %{x}<br>Δ median: %{customdata:.2f}s<extra></extra>",
     ))
 
-    max_lap = max(laps_order) if laps_order else 0
-
     fig.update_layout(
         xaxis_title="Lap",
         yaxis_title="",
@@ -135,26 +132,6 @@ def _pace_heatmap(laps: pd.DataFrame) -> go.Figure:
         ),
     )
     return apply_theme(fig, height=max(340, len(drivers_order) * 24 + 80))
-
-
-def _fastest_laps_table(laps: pd.DataFrame) -> pd.DataFrame:
-    if "LapTimeSeconds" not in laps.columns:
-        return pd.DataFrame()
-    cols = ["Driver", "LapNumber", "LapTimeSeconds", "Compound"]
-    available = [c for c in cols if c in laps.columns]
-    fastest = (
-        laps.dropna(subset=["LapTimeSeconds"])
-        .sort_values("LapTimeSeconds")
-        .drop_duplicates("Driver")
-        [available]
-        .sort_values("LapTimeSeconds")
-        .head(20)
-        .reset_index(drop=True)
-    )
-    if "LapNumber" in fastest.columns:
-        fastest["LapNumber"] = fastest["LapNumber"].astype("Int64")
-    fastest.index += 1
-    return fastest
 
 
 def _fastest_delta_df(laps: pd.DataFrame) -> pd.DataFrame:
@@ -422,198 +399,134 @@ def _stint_bar_compare(laps_by_year: dict[int, pd.DataFrame]) -> go.Figure:
 
 # ── renderer ─────────────────────────────────────────────────────────────────
 
-def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
-    laps     = data.laps
-    driver   = state["driver"]
+def _best_lap(laps: pd.DataFrame) -> float | None:
+    times = laps["LapTimeSeconds"] if "LapTimeSeconds" in laps.columns else pd.Series(dtype=float)
+    return float(times.min()) if times.notna().any() else None
 
-    # ── shared race-wide measurements ────────────────────────────────────
-    total_pits = _total_pits(data.all_laps)
 
-    n_drivers  = len(data.drivers)
-    _lt        = laps["LapTimeSeconds"] if "LapTimeSeconds" in laps.columns else None
-    field_best = float(_lt.min())    if _lt is not None and _lt.notna().any() else None
-    best_drv   = laps.loc[_lt.idxmin(), "Driver"] if field_best is not None else "–"
-    # Use only representative racing laps for the median: exclude pit in-laps,
-    # out-laps, SC pileups, and formation laps by capping at 112% of the fastest lap.
-    # This prevents slow laps from inflating the median by 10-15s.
-    _lt_rep    = _lt[_lt <= field_best * 1.12] if field_best is not None and _lt is not None else _lt
-    field_med  = float(_lt_rep.median()) if _lt_rep is not None and _lt_rep.notna().any() else None
+def _race_pace(laps: pd.DataFrame, best: float | None) -> float | None:
+    """Median lap, without the in-laps, out-laps and safety car laps that would push it up by 10 to 15 s."""
+    if best is None:
+        return None
+    return float(laps.loc[laps["LapTimeSeconds"] <= best * 1.12, "LapTimeSeconds"].median())
 
-    avg_pit_lap = _avg_pit_lap(data.all_laps)
 
-    sc_str  = f"SC: {len(data.sc_laps)}L" if data.sc_laps else "No SC"
-    vsc_str = f" · VSC: {len(data.vsc_laps)}L" if data.vsc_laps else ""
+def _finish_position(data: SessionData, laps: pd.DataFrame, driver: str) -> str:
+    """The official result, or the last position on track when there is none."""
+    official = data.results[data.results["Driver"] == driver]["Position"].dropna() if not data.results.empty else pd.Series(dtype=float)
+    running = laps["Position"].dropna() if "Position" in laps.columns else pd.Series(dtype=float)
+    if len(official):
+        return f"P{int(official.iloc[0])}"
+    return f"P{int(running.iloc[-1])}" if len(running) else "–"
 
-    # ── KPIs: driver-specific when a driver is selected ──────────────────
-    if driver != "All":
-        drv_laps = laps[laps["Driver"] == driver]
-        _drv_lt  = drv_laps["LapTimeSeconds"] if "LapTimeSeconds" in drv_laps.columns else None
-        drv_best = float(_drv_lt.min()) if _drv_lt is not None and _drv_lt.notna().any() else None
-        drv_delta = (
-            f"{(drv_best - field_best):+.3f}s"
-            if drv_best is not None and field_best is not None else ""
-        )
-        drv_pits = _driver_pits(data.all_laps, driver)
-        drv_position = "–"
-        official = data.results[data.results["Driver"] == driver] if not data.results.empty else data.results
-        if not official.empty and pd.notna(official["Position"].iloc[0]):
-            drv_position = f"P{int(official['Position'].iloc[0])}"
-        elif "Position" in drv_laps.columns and not drv_laps.empty:
-            last_pos = drv_laps.sort_values("LapNumber")["Position"].dropna()
-            if not last_pos.empty:
-                drv_position = f"P{int(last_pos.iloc[-1])}"
-        drv_tyre_age = "–"
-        tyre_col = "TyreLife" if "TyreLife" in drv_laps.columns else "TyreAge" if "TyreAge" in drv_laps.columns else None
-        if tyre_col:
-            last_age = drv_laps.sort_values("LapNumber")[tyre_col].dropna()
-            if not last_age.empty:
-                drv_tyre_age = f"{int(last_age.iloc[-1])} laps"
-        kpi_row([
-            dict(label="Fastest Lap", value=fmt_lap(drv_best) if drv_best else "–",
-                 delta=drv_delta, invert_delta=True,
-                 foot_left=driver, foot_right=f"field: {fmt_lap(field_best)}" if field_best else ""),
-            dict(label="Pit Stops", value=str(drv_pits),
-                 foot_left=f"field total: {total_pits}",
-                 foot_right=f"avg L{avg_pit_lap:.0f}" if avg_pit_lap else ""),
-            dict(label="Finish Position", value=drv_position,
-                 foot_left=f"{n_drivers} starters", foot_right="final"),
-            dict(label="Last Tyre Age", value=drv_tyre_age,
-                 foot_left=sc_str + vsc_str,
-                 tone="accent" if data.sc_active or data.vsc_active else "default"),
-        ])
 
-    else:
-        # ── race-wide KPIs ────────────────────────────────────────────────
-        best_delta = (
-            f"{(field_best - field_med):+.3f}s"
-            if field_best is not None and field_med is not None else ""
-        )
-        kpi_row([
-            dict(label="Fastest Lap", value=fmt_lap(field_best) if field_best else "–",
-                 delta=best_delta, invert_delta=True,
-                 foot_left=best_drv, foot_right="vs race pace median"),
-            dict(label="Starters", value=str(n_drivers),
-                 foot_left="field size",
-                 foot_right="race grid"),
-            dict(label="Race Distance", value=str(data.total_laps), unit="laps",
-                 foot_left="full distance"),
-            dict(label="Safety Car", value=sc_str + vsc_str,
-                 foot_left="flag periods",
-                 tone="accent" if data.sc_active or data.vsc_active else "default"),
-        ])
+def _tyre_age(laps: pd.DataFrame) -> str:
+    column = next((c for c in ("TyreLife", "TyreAge") if c in laps.columns), None)
+    ages = laps[column].dropna() if column else pd.Series(dtype=float)
+    return f"{int(ages.iloc[-1])} laps" if len(ages) else "–"
 
-    # ── pace heatmap ──────────────────────────────────────────────────────
-    section_card_open(
-        "Pace Heat Map",
-        "Lap time Δ field median · teal = faster · red = slower",
-    )
+
+def _neutral_kpi(data: SessionData) -> dict:
+    sc = f"SC: {len(data.sc_laps)}L" if data.sc_laps else "No SC"
+    vsc = f" · VSC: {len(data.vsc_laps)}L" if data.vsc_laps else ""
+    return {"text": sc + vsc, "tone": "accent" if data.sc_active or data.vsc_active else "default"}
+
+
+def _driver_kpis(data: SessionData, driver: str) -> list[dict]:
+    laps = data.laps[data.laps["Driver"] == driver].sort_values("LapNumber")
+    best, field_best, avg_pit = _best_lap(laps), _best_lap(data.laps), _avg_pit_lap(data.all_laps)
+    neutral = _neutral_kpi(data)
+    return [
+        dict(label="Fastest Lap", value=fmt_lap(best) if best else "–",
+             delta=f"{best - field_best:+.3f}s" if best and field_best else "", invert_delta=True,
+             foot_left=driver, foot_right=f"field: {fmt_lap(field_best)}" if field_best else ""),
+        dict(label="Pit Stops", value=str(_driver_pits(data.all_laps, driver)),
+             foot_left=f"field total: {_total_pits(data.all_laps)}", foot_right=f"avg L{avg_pit:.0f}" if avg_pit else ""),
+        dict(label="Finish Position", value=_finish_position(data, laps, driver),
+             foot_left=f"{len(data.drivers)} starters", foot_right="final"),
+        dict(label="Last Tyre Age", value=_tyre_age(laps), foot_left=neutral["text"], tone=neutral["tone"]),
+    ]
+
+
+def _race_kpis(data: SessionData) -> list[dict]:
+    laps, best = data.laps, _best_lap(data.laps)
+    pace, neutral = _race_pace(laps, best), _neutral_kpi(data)
+    return [
+        dict(label="Fastest Lap", value=fmt_lap(best) if best else "–",
+             delta=f"{best - pace:+.3f}s" if best and pace else "", invert_delta=True,
+             foot_left=laps.loc[laps["LapTimeSeconds"].idxmin(), "Driver"] if best else "–", foot_right="vs race pace median"),
+        dict(label="Starters", value=str(len(data.drivers)), foot_left="field size", foot_right="race grid"),
+        dict(label="Race Distance", value=str(data.total_laps), unit="laps", foot_left="full distance"),
+        dict(label="Safety Car", value=neutral["text"], foot_left="flag periods", tone=neutral["tone"]),
+    ]
+
+
+def _chart(key: str, build, **config) -> None:
     try:
-        _hkey = f"heatmap_v2_{state['season']}_{state['gp']}"
-        fig_heat = cached_figure(_hkey, lambda: _pace_heatmap(laps))
-        st.plotly_chart(fig_heat, use_container_width=True, config={
-            "displayModeBar": False,
-            "scrollZoom": False,
-            "doubleClick": False,
-            "showTips": False,
-        })
+        st.plotly_chart(cached_figure(key, build), width="stretch", config={"displayModeBar": False, **config})
     except (KeyError, ValueError) as e:
         safe_warn("Chart error", e)
-    section_card_close()
 
-    # ── bottom row: YoY comparison + charts ─────────────────────────────
-    season_now = int(state["season"])
-    gp_name = state["gp"]
-    past_opts = [y for y in range(2018, season_now)][::-1]
-    cmp_years_all: list[int] = []
+
+def _pick_years(season: int, gp: str) -> list[int]:
+    """Past seasons to compare with, four at most."""
+    chosen = []
     with st.expander("Compare these charts with past seasons (same Grand Prix)", expanded=False):
         st.caption("Pick up to 4 years. Extra selections are ignored to keep charts readable.")
-        yr_cols = st.columns(6)
-        for idx, year in enumerate(past_opts):
-            with yr_cols[idx % 6]:
-                if st.checkbox(
-                    str(year),
-                    key=f"overview_yoy_chk_{season_now}_{gp_name}_{year}",
-                ):
-                    cmp_years_all.append(year)
-    cmp_years = cmp_years_all[:4]
-    if len(cmp_years_all) > 4:
+        columns = st.columns(6)
+        for i, year in enumerate(range(season - 1, 2017, -1)):
+            with columns[i % 6]:
+                if st.checkbox(str(year), key=f"overview_yoy_chk_{season}_{gp}_{year}"):
+                    chosen.append(year)
+    if len(chosen) > 4:
         st.caption("Showing the first 4 selected years only.")
+    return chosen[:4]
 
-    laps_by_year: dict[int, pd.DataFrame] = {season_now: laps}
-    failed_years: list[int] = []
-    for y in cmp_years:
-        ext = _cached_race_laps(y, gp_name)
-        if ext is None or ext.empty:
-            failed_years.append(y)
+
+def _laps_by_year(laps: pd.DataFrame, season: int, gp: str) -> dict[int, pd.DataFrame]:
+    past = {year: _cached_race_laps(year, gp) for year in _pick_years(season, gp)}
+    missing = sorted(year for year, found in past.items() if found is None or found.empty)
+    if missing:
+        st.caption("Could not load comparison session(s): " + ", ".join(map(str, missing)))
+    return {season: laps, **{year: found for year, found in past.items() if year not in missing}}
+
+
+def _fastest_laps_card(laps: pd.DataFrame, by_year: dict[int, pd.DataFrame], key: str) -> None:
+    if len(by_year) > 1:
+        section_card_open("Fastest Lap Delta Ladder",
+                          "One best lap per driver · Δ to each season’s session best · columns = season")
+        _chart(f"ladder_yoy_{key}", lambda: _fastest_delta_compare_figure(dict(by_year)))
+    else:
+        section_card_open("Fastest Lap Delta Ladder", "One best lap per driver · bars show Δ to session best")
+        _chart(f"ladder_{key}", lambda: _fastest_delta_ladder(laps))
+    section_card_close()
+
+
+def _stints_card(laps: pd.DataFrame, by_year: dict[int, pd.DataFrame], key: str) -> None:
+    if len(by_year) > 1:
+        section_card_open("Avg Stint Length by Compound", "Dot/lollipop by season · laps per stint · field aggregate")
+        _chart(f"stint_yoy_{key}", lambda: _stint_bar_compare(dict(by_year)))
+    else:
+        section_card_open("Avg Stint Length by Compound", "Laps per stint · across all drivers")
+        if "Stint" in laps.columns and "Compound" in laps.columns:
+            _chart(f"stint_{key}", lambda: _stint_bar_single(_stint_agg_by_compound(laps)))
         else:
-            laps_by_year[y] = ext
-    if failed_years:
-        st.caption(
-            "Could not load comparison session(s): "
-            + ", ".join(str(x) for x in sorted(failed_years))
-        )
+            st.info("Stint data not available for this session.")
+    section_card_close()
 
-    multi = len(laps_by_year) > 1
-    y_key = "_".join(str(x) for x in sorted(laps_by_year.keys()))
 
-    col_a, col_b = st.columns([1, 1])
-    with col_a:
-        lad_sub = (
-            "One best lap per driver · Δ to each season’s session best · columns = season"
-            if multi else
-            "One best lap per driver · bars show Δ to session best"
-        )
-        section_card_open("Fastest Lap Delta Ladder", lad_sub)
-        try:
-            if multi:
-                fig_ladder = cached_figure(
-                    f"ladder_yoy_{season_now}_{gp_name}_{y_key}",
-                    lambda: _fastest_delta_compare_figure(dict(laps_by_year)),
-                )
-            else:
-                fig_ladder = cached_figure(
-                    f"ladder_{season_now}_{gp_name}",
-                    lambda: _fastest_delta_ladder(laps),
-                )
-            st.plotly_chart(
-                fig_ladder,
-                use_container_width=True,
-                config={"displayModeBar": False},
-            )
-        except (KeyError, ValueError) as e:
-            safe_warn("Chart error", e)
-        section_card_close()
+def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
+    laps, driver, season, gp = data.laps, state["driver"], int(state["season"]), state["gp"]
+    kpi_row(_race_kpis(data) if driver == "All" else _driver_kpis(data, driver))
 
-    with col_b:
-        stint_sub = (
-            "Dot/lollipop by season · laps per stint · field aggregate"
-            if multi else
-            "Laps per stint · across all drivers"
-        )
-        section_card_open("Avg Stint Length by Compound", stint_sub)
-        try:
-            if multi:
-                fig_stints = cached_figure(
-                    f"stint_yoy_{season_now}_{gp_name}_{y_key}",
-                    lambda: _stint_bar_compare(dict(laps_by_year)),
-                )
-                st.plotly_chart(
-                    fig_stints,
-                    use_container_width=True,
-                    config={"displayModeBar": False},
-                )
-            elif "Stint" in laps.columns and "Compound" in laps.columns:
-                fig_stints = cached_figure(
-                    f"stint_{season_now}_{gp_name}",
-                    lambda: _stint_bar_single(_stint_agg_by_compound(laps)),
-                )
-                st.plotly_chart(
-                    fig_stints,
-                    use_container_width=True,
-                    config={"displayModeBar": False},
-                )
-            else:
-                st.info("Stint data not available for this session.")
-        except (KeyError, ValueError) as e:
-            safe_warn("Chart error", e)
-        section_card_close()
+    section_card_open("Pace Heat Map", "Lap time Δ field median · teal = faster · red = slower")
+    _chart(f"heatmap_v2_{season}_{gp}", lambda: _pace_heatmap(laps), scrollZoom=False, doubleClick=False, showTips=False)
+    section_card_close()
+
+    by_year = _laps_by_year(laps, season, gp)
+    key = "_".join(map(str, (season, gp, *sorted(by_year))))
+    left, right = st.columns([1, 1])
+    with left:
+        _fastest_laps_card(laps, by_year, key)
+    with right:
+        _stints_card(laps, by_year, key)

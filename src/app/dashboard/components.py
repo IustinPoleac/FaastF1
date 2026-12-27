@@ -1,9 +1,10 @@
 """Reusable HTML/Streamlit UI components."""
 
 from __future__ import annotations
+
 import html as _html
 import logging as _logging
-from typing import Callable
+from collections.abc import Callable
 
 import plotly.graph_objects as go
 import streamlit as st
@@ -117,46 +118,6 @@ def kpi_row(cards: list[dict]) -> None:
         'grid-template-columns:repeat(auto-fit, minmax(180px, 1fr));'
         f'gap:12px;margin-bottom:4px;">{inner}</div>',
         unsafe_allow_html=True,
-    )
-
-
-def kpi_card(
-    label: str, value: str, unit: str = "",
-    foot_left: str = "", foot_right: str = "",
-    tone: str = "default", sub: str = "", delta: str = "",
-    invert_delta: bool = False,
-) -> None:
-    """Render a single KPI card via st.markdown.
-
-    Prefer kpi_row() when rendering multiple cards in a row — it guarantees
-    equal height by placing all cards in one HTML block.
-    """
-    st.markdown(_kpi_card_html(
-        label=label, value=value, unit=unit,
-        foot_left=foot_left, foot_right=foot_right,
-        tone=tone, sub=sub, delta=delta, invert_delta=invert_delta,
-    ), unsafe_allow_html=True)
-
-
-def pit_gauge_html(probability: float, color: str | None = None) -> str:
-    """SVG circular donut gauge."""
-    if color is None:
-        color = COLORS["accent"] if probability > 0.5 else COLORS["text_2"]
-    pct = max(0.0, min(1.0, probability)) * 100
-    circ = 2 * 3.14159265 * 42.5
-    filled = (pct / 100) * circ
-    return (
-        f'<svg aria-hidden="true" fill="none" height="80" width="80" viewBox="0 0 100 100"'
-        f' style="transform:rotate(-90deg);display:block;margin:0 auto;">'
-        f'<circle cx="50" cy="50" r="42.5" stroke-width="12" stroke-linecap="round"'
-        f' style="opacity:.18;stroke:{color};stroke-dasharray:{circ:.1f} {circ:.1f};" />'
-        f'<circle cx="50" cy="50" r="42.5" stroke-width="12" stroke-linecap="round"'
-        f' style="stroke:{color};transition:stroke-dasharray 300ms;'
-        f'stroke-dasharray:{filled:.1f} {circ:.1f};" />'
-        f'<text x="50" y="50" text-anchor="middle" dominant-baseline="central"'
-        f' style="font-family:\'JetBrains Mono\',monospace;font-size:17px;font-weight:700;'
-        f'fill:{color};transform:rotate(90deg);transform-origin:50% 50%;">{pct:.0f}%</text>'
-        f'</svg>'
     )
 
 
@@ -312,45 +273,5 @@ def lap_ruler_html(
         f'<svg width="100%" height="{height}" viewBox="0 0 {width} {height}" '
         f'preserveAspectRatio="none" aria-label="Lap progress ruler">'
         f'{"".join(rects)}{cursor}'
-        f'</svg></div>'
-    )
-
-
-def sc_strip(total_laps: int, sc_laps: list[int], vsc_laps: list[int]) -> str:
-    """Per-lap strip showing SC (red), VSC (yellow), green flag (faint).
-
-    Renders a single SVG with one `<rect>` per lap instead of N `<div>` nodes;
-    cuts DOM cost from O(laps × 2 styled divs) to one SVG element + N rects on
-    long races (~70 laps) without changing the visual.
-    """
-    if total_laps <= 0:
-        return ""
-    sc_set = set(sc_laps)
-    vsc_set = set(vsc_laps)
-    cell_w = 6
-    gap = 1
-    height = 8
-    width = total_laps * (cell_w + gap)
-    sc_color = "var(--c-accent, #E8002D)"
-    vsc_color = "var(--c-medium, #FFF200)"
-    green_color = "rgba(57,181,74,0.45)"
-    rects = []
-    for lap in range(1, total_laps + 1):
-        if lap in sc_set:
-            color = sc_color
-        elif lap in vsc_set:
-            color = vsc_color
-        else:
-            color = green_color
-        x = (lap - 1) * (cell_w + gap)
-        rects.append(
-            f'<rect x="{x}" y="0" width="{cell_w}" height="{height}" rx="1.5" '
-            f'fill="{color}"><title>L{lap}</title></rect>'
-        )
-    return (
-        f'<div class="sc-strip">'
-        f'<svg width="100%" height="{height}" viewBox="0 0 {width} {height}" '
-        f'preserveAspectRatio="none" aria-label="Per-lap track status">'
-        f'{"".join(rects)}'
         f'</svg></div>'
     )

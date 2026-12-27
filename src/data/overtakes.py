@@ -245,105 +245,127 @@ def _quiet(control: pd.DataFrame, laps: pd.DataFrame, finish: float) -> list[tup
     return out
 
 
-def build(year: int, date: pd.Timestamp) -> dict:
-    """Everything the site needs to draw one race's track and overtakes."""
-    session = openf1.find_session(year, date)
-    key = session["session_key"]
-    get = lambda name: pd.DataFrame(openf1._get(name, session_key=key))  # noqa: E731
-    drivers = get("drivers").drop_duplicates("driver_number").set_index("driver_number")["name_acronym"]
-    laps = get("laps")
-    laps = laps[laps["driver_number"].isin(drivers.index)].dropna(subset=["date_start"]).copy()
-    laps["start"] = _seconds(laps["date_start"])
-    begin, finish = laps["start"].min(), (laps["start"] + laps["lap_duration"].fillna(0)).max()
-    control = get("race_control")
-    control["t"] = _seconds(control["date"])
-    for col in ("flag", "scope"):
-        control[col] = control.get(col)
-    pits = get("pit")
-    lane: dict[int, list] = defaultdict(list)
-    if not pits.empty:
-        for car, out_at, took in zip(pits["driver_number"], _seconds(pits["date"]), pits["lane_duration"].fillna(pits.get("pit_duration")).fillna(30)):
-            lane[car].append((out_at - min(took, 60) - 3, out_at + 1))
-    # Early 2023 has no pit times: there, a lap marked as leaving the pits says when the car was in.
-    left = laps[(laps["is_pit_out_lap"] == True) & (laps["lap_number"] > 1)]  # noqa: E712
-    for car, at in zip(left["driver_number"], left["start"]):
-        if not any(s - 60 < at < f + 60 for s, f in lane[car]):
-            lane[car].append((at - 30, at + 30))
+class _Session:
+    """The timing data of one race that the search for overtakes needs."""
 
-    positions = _positions(key, begin - 5, finish + 20, set(drivers.index))
-    covered = _covered(laps, positions)
-    lap = Lap(laps, positions) if covered >= COVERED else _qualifying_lap(year, date)
-    starts = {car: d.sort_values("start")[["start", "lap_number"]].to_numpy() for car, d in laps.groupby("driver_number")}
-    quiet = _quiet(control, laps, finish)
+    def __init__(self, year: int, date: pd.Timestamp) -> None:
+        self.info = openf1.find_session(year, date)
+        self.drivers = self._get("drivers").drop_duplicates("driver_number").set_index("driver_number")["name_acronym"]
+        laps = self._get("laps")
+        laps = laps[laps["driver_number"].isin(self.drivers.index)].dropna(subset=["date_start"]).copy()
+        laps["start"] = _seconds(laps["date_start"])
+        self.laps = laps
+        self.begin, self.finish = laps["start"].min(), (laps["start"] + laps["lap_duration"].fillna(0)).max()
+        self.starts = {car: d.sort_values("start")[["start", "lap_number"]].to_numpy() for car, d in laps.groupby("driver_number")}
+        self.lane = self._in_the_pits()
+        control = self._get("race_control")
+        control["t"] = _seconds(control["date"])
+        for col in ("flag", "scope"):
+            control[col] = control.get(col)
+        self.quiet = _quiet(control, laps, self.finish)
 
-    def lap_at(car: int, t: float) -> int:
-        d = starts[car]
+    def _get(self, name: str) -> pd.DataFrame:
+        return pd.DataFrame(openf1._get(name, session_key=self.info["session_key"]))
+
+    def _in_the_pits(self) -> dict[int, list]:
+        """{car: [(in, out), ...]} in seconds."""
+        pits, lane = self._get("pit"), defaultdict(list)
+        if not pits.empty:
+            took = pits["lane_duration"].fillna(pits.get("pit_duration")).fillna(30)
+            for car, out_at, seconds in zip(pits["driver_number"], _seconds(pits["date"]), took):
+                lane[car].append((out_at - min(seconds, 60) - 3, out_at + 1))
+        # Early 2023 has no pit times: there, a lap marked as leaving the pits says when the car was in.
+        left = self.laps[(self.laps["is_pit_out_lap"] == True) & (self.laps["lap_number"] > 1)]  # noqa: E712
+        for car, at in zip(left["driver_number"], left["start"]):
+            if not any(s - 60 < at < f + 60 for s, f in lane[car]):
+                lane[car].append((at - 30, at + 30))
+        return lane
+
+    def lap_at(self, car: int, t: float) -> int:
+        d = self.starts[car]
         i = np.searchsorted(d[:, 0], t, side="right") - 1
         return int(d[i, 1]) if i >= 0 else 0
 
-    def next_line(car: int, t: float) -> float:
-        d = starts[car][:, 0]
+    def next_line(self, car: int, t: float) -> float:
+        """When the car next crosses the line."""
+        d = self.starts[car][:, 0]
         i = np.searchsorted(d, t + 1)
         return d[i] if i < len(d) else np.inf
 
-    skipped: Counter = Counter()
-    passes = []
-    events = get("overtakes") if covered >= COVERED else pd.DataFrame()
-    if not events.empty:
-        events["t"] = _seconds(events["date"])
-        events = events.sort_values("t")
-    for e in events.itertuples():
-        a, b = e.overtaking_driver_number, e.overtaken_driver_number
-        if a not in starts or b not in starts or e.t > finish:
-            continue
-        if min(lap_at(a, e.t), lap_at(b, e.t)) <= 1:
-            skipped["start"] += 1
-            continue
-        if any(s <= e.t <= f for s, f in quiet):
-            skipped["neutral"] += 1
-            continue
-        if any(s <= e.t <= f + 6 for car in (a, b) for s, f in lane[car]):
-            skipped["pits"] += 1
-            continue
-        t = np.arange(e.t - 25, e.t + 10, 0.1)
-        one = lap.follow(positions[a], t) if a in positions else None
-        two = lap.follow(positions[b], t) if b in positions else None
-        if one is None or two is None:
-            skipped["unclear"] += 1
-            continue
-        lead = one[0] - two[0]
-        lead -= lap.length * np.round(np.median(lead) / lap.length)
-        cross = np.flatnonzero((lead[:-1] < 0) & (lead[1:] >= 0))
-        if not len(cross):
-            skipped["unclear"] += 1
-            continue
-        i = cross[np.argmin(np.abs(t[cross] - e.t + 2))]
-        w = slice(max(0, i - 10), i + 10)
-        v = [np.ptp(d[0][w]) / 2 for d in (one, two)]
-        if min(lap_at(a, t[i]), lap_at(b, t[i])) <= 1:
-            skipped["start"] += 1
-        elif max(one[1][i], two[1][i]) > OFF_LINE_M:
-            skipped["pits"] += 1
-        elif v[1] < SLOW * v[0]:
-            skipped["slow"] += 1
-        else:
-            passes.append({"t": t[i], "at": one[0][i] % lap.length, "lap": lap_at(a, t[i]), "a": a, "b": b, "place": int(e.position)})
+    def events(self) -> pd.DataFrame:
+        """Every change of position OpenF1 logged between two cars that took part."""
+        found = self._get("overtakes")
+        if found.empty:
+            return found
+        found["t"] = _seconds(found["date"])
+        known = found["overtaking_driver_number"].isin(list(self.starts)) & found["overtaken_driver_number"].isin(list(self.starts))
+        return found[known & (found["t"] <= self.finish)].sort_values("t")
 
-    found = len(passes)
-    passes = _settle(passes)
-    skipped["swaps"] = found - len(passes)
-    published = published_map(session["circuit_key"], year)
+
+def _not_racing(race: _Session, a: int, b: int, t: float) -> str | None:
+    """Why a change of position at this moment cannot be an overtake."""
+    if min(race.lap_at(a, t), race.lap_at(b, t)) <= 1:
+        return "start"
+    if any(s <= t <= f for s, f in race.quiet):
+        return "neutral"
+    if any(s <= t <= f + 6 for car in (a, b) for s, f in race.lane[car]):
+        return "pits"
+    return None
+
+
+def _place(race: _Session, lap: Lap, positions: dict[int, np.ndarray], e) -> dict | str:
+    """Where one car went by the other, or the reason why it does not count."""
+    a, b = e.overtaking_driver_number, e.overtaken_driver_number
+    reason = _not_racing(race, a, b, e.t)
+    if reason:
+        return reason
+    t = np.arange(e.t - 25, e.t + 10, 0.1)
+    one, two = (lap.follow(positions[car], t) if car in positions else None for car in (a, b))
+    if one is None or two is None:
+        return "unclear"
+    lead = one[0] - two[0]
+    lead -= lap.length * np.round(np.median(lead) / lap.length)
+    cross = np.flatnonzero((lead[:-1] < 0) & (lead[1:] >= 0))
+    if not len(cross):
+        return "unclear"
+    i = cross[np.argmin(np.abs(t[cross] - e.t + 2))]
+    near = slice(max(0, i - 10), i + 10)
+    speed = [np.ptp(d[0][near]) / 2 for d in (one, two)]
+    if min(race.lap_at(a, t[i]), race.lap_at(b, t[i])) <= 1:
+        return "start"
+    if max(one[1][i], two[1][i]) > OFF_LINE_M:
+        return "pits"
+    if speed[1] < SLOW * speed[0]:
+        return "slow"
+    return {"t": t[i], "at": one[0][i] % lap.length, "lap": race.lap_at(a, t[i]), "a": a, "b": b, "place": int(e.position)}
+
+
+def build(year: int, date: pd.Timestamp) -> dict:
+    """Everything the site needs to draw one race's track and overtakes."""
+    race = _Session(year, date)
+    positions = _positions(race.info["session_key"], race.begin - 5, race.finish + 20, set(race.drivers.index))
+    covered = _covered(race.laps, positions)
+    lap = Lap(race.laps, positions) if covered >= COVERED else _qualifying_lap(year, date)
+    found = [_place(race, lap, positions, e) for e in race.events().itertuples()] if covered >= COVERED else []
+    skipped = Counter(f for f in found if isinstance(f, str))
+    located = [f for f in found if isinstance(f, dict)]
+    passes = _settle(located)
+    skipped["swaps"] = len(located) - len(passes)
+
+    circuit = race.info["circuit_key"]
+    published = published_map(circuit, year)
     line = lap.line - [*((lap.line[:, :2].max(0) + lap.line[:, :2].min(0)) / 2), lap.line[:, 2].min()]
+    name = race.drivers
     return {
         "version": VERSION,
         "length": int(round(lap.length)),
         "track": [[round(float(v), 1) for v in p] for p in line],
         "rotation": published.get("rotation", 0),
-        "corners": _corners(published, lap) or [[n, at] for n, at in OWN_CORNERS.get(session["circuit_key"], {}).items()],
-        "passes": [[int(p["at"]), p["lap"], drivers[p["a"]], drivers[p["b"]], p["place"],
-                    int(next_line(p["a"], p["t"]) <= next_line(p["b"], p["t"]))] for p in passes],
+        "corners": _corners(published, lap) or [[n, at] for n, at in OWN_CORNERS.get(circuit, {}).items()],
+        "passes": [[int(p["at"]), p["lap"], name[p["a"]], name[p["b"]], p["place"],
+                    int(race.next_line(p["a"], p["t"]) <= race.next_line(p["b"], p["t"]))] for p in passes],
         "skipped": dict(skipped),
-        "circuit_key": session["circuit_key"],
+        "circuit_key": circuit,
         **({"covered": round(covered, 2)} if covered < COVERED else {}),
     }
 

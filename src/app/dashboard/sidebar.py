@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import datetime
+
 import streamlit as st
 
 from src.data.processor import get_feature_columns
+
 from .session import get_race_schedule
 
 LATEST_SEASON = datetime.date.today().year
@@ -27,12 +29,10 @@ RECENT_RACES: list[tuple[int, str]] = [
 _MODEL_LABELS = {
     "XGB · Binary":   "Pit?",
     "XGB · Compound": "Tyre?",
-    "BiLSTM":         "Trend",
 }
 _MODEL_HELP = {
     "XGB · Binary":   "Pit? — will this driver pit in the next 3 laps? (gradient-boosted model)",
     "XGB · Compound": "Tyre? — which compound the driver is likely to fit next (gradient-boosted)",
-    "BiLSTM":         "Trend — reads the last 10 laps as a sequence to spot momentum (BiLSTM neural net)",
 }
 _MODEL_KEYS = list(_MODEL_LABELS.keys())
 
@@ -119,7 +119,7 @@ section[data-testid="stSidebar"] div[data-testid="stHorizontalBlock"] > div:nth-
         for col, key in zip(cols, _MODEL_KEYS):
             with col:
                 if st.button(_MODEL_LABELS[key], key=f"seg_{key}",
-                             use_container_width=True, help=_MODEL_HELP[key]):
+                             width="stretch", help=_MODEL_HELP[key]):
                     st.session_state["model_select"] = key
                     st.rerun()
 

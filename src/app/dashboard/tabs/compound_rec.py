@@ -7,6 +7,7 @@ import pandas as pd
 import streamlit as st
 
 from src.data.processor import prepare_X_y_multiclass
+
 from ..charts import (
     build_best_option_timeline,
     build_compound_sankey,
@@ -14,15 +15,23 @@ from ..charts import (
     build_stint_forecast,
 )
 from ..components import (
-    cached_figure, cached_value, empty_state, kpi_row, race_banner,
-    section_card_close, section_card_open, stat_row_html, safe_warn,)
+    cached_figure,
+    cached_value,
+    empty_state,
+    kpi_row,
+    race_banner,
+    safe_warn,
+    section_card_close,
+    section_card_open,
+    stat_row_html,
+)
 from ..models import align_X_to_model, filter_viable_compounds, load_xgb_multi
 from ..session import SessionData
 from ..theme import COMPOUND_NAMES
 
 
 def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
-    from ..help import tab_intro, glossary_expander
+    from ..help import glossary_expander, tab_intro
     tab_intro(
         "Which tyre should the driver switch to?",
         "If the model says a pit stop is coming, this shows which tyre compound is "
@@ -34,13 +43,13 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                        "Undercut", "Overcut", "Two-compound rule", "Deg rate"])
 
     driver = state.get("driver")
-    if driver != "All" and not feat_view.empty and "KF_DegCliff" in feat_view.columns:
-        if int(feat_view["KF_DegCliff"].iloc[-1]) == 1:
-            race_banner(
-                "DEG",
-                "Kalman filter detected a step change in tyre degradation",
-                right="Tyre cliff — compound choice is urgent",
-            )
+    known = driver != "All" and not feat_view.empty and "KF_DegCliff" in feat_view.columns
+    if known and int(feat_view["KF_DegCliff"].iloc[-1]) == 1:
+        race_banner(
+            "DEG",
+            "Kalman filter detected a step change in tyre degradation",
+            right="Tyre cliff — compound choice is urgent",
+        )
 
     if bool(data.all_laps["WetRace"].iloc[0]):
         st.warning("It rained in this race. The tyre model only covers dry races: ignore its choice here.")
@@ -66,7 +75,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 f"compound_sankey_{season}_{gp}",
                 lambda: build_compound_sankey(data),
             )
-            st.plotly_chart(fig_sankey, use_container_width=True, config={"displayModeBar": False})
+            st.plotly_chart(fig_sankey, width="stretch", config={"displayModeBar": False})
             st.caption("S1·SOFT = Stint 1 on Soft. Links show driver counts transitioning between compounds.")
         except (KeyError, ValueError) as e:
             safe_warn("Sankey error", e)
@@ -196,7 +205,6 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         ),
     ])
 
-    p_nopit  = float(probs_last[0]) if len(probs_last) > 0 else 0.0
     p_soft   = float(probs_last[1]) if len(probs_last) > 1 else 0.0
     p_medium = float(probs_last[2]) if len(probs_last) > 2 else 0.0
     p_hard   = float(probs_last[3]) if len(probs_last) > 3 else 0.0
@@ -221,7 +229,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 f"compound_best_option_{season}_{gp}_{driver}_{coverage}_{focus_start}_{focus_end}_{state.get('lap')}",
                 lambda: build_best_option_timeline(rec_focus, action_threshold),
             )
-            st.plotly_chart(fig4, use_container_width=True, config={"displayModeBar": False})
+            st.plotly_chart(fig4, width="stretch", config={"displayModeBar": False})
             st.caption(
                 f"Focus window: L{focus_start}–L{focus_end} around current lap L{current_lap}. "
                 f"Action threshold {action_threshold:.0%} · coverage {coverage:.0%}."
@@ -238,7 +246,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             )
             st.plotly_chart(
                 fig_pvn,
-                use_container_width=True,
+                width="stretch",
                 config={"displayModeBar": False},
             )
         except (KeyError, ValueError) as e:
@@ -260,22 +268,21 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             top.rename(columns={"LapNumber": "Lap", "BestProb": "Probability", "BestCompound": "Compound"})
             [["Lap", "Compound", "Probability"]]
             .style.format({"Probability": "{:.0%}"}),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
         section_card_close()
-    with col_d:
-        with st.expander("Supporting — Stint Length Forecast", expanded=False):
-            section_card_open("Stint Length Forecast", "Expected laps before cliff · per compound")
-            try:
-                fig5 = cached_figure(
-                    f"compound_stint_forecast_{season}_{gp}",
-                    lambda: build_stint_forecast(data),
-                )
-                st.plotly_chart(fig5, use_container_width=True, config={"displayModeBar": False})
-            except (KeyError, ValueError) as e:
-                safe_warn("Chart error", e)
-            section_card_close()
+    with col_d, st.expander("Supporting — Stint Length Forecast", expanded=False):
+        section_card_open("Stint Length Forecast", "Expected laps before cliff · per compound")
+        try:
+            fig5 = cached_figure(
+                f"compound_stint_forecast_{season}_{gp}",
+                lambda: build_stint_forecast(data),
+            )
+            st.plotly_chart(fig5, width="stretch", config={"displayModeBar": False})
+        except (KeyError, ValueError) as e:
+            safe_warn("Chart error", e)
+        section_card_close()
 
     with st.expander("Supporting — Full-field Strategy Flow (Sankey)", expanded=False):
         section_card_open(
@@ -289,18 +296,19 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 f"compound_sankey_{season_s}_{gp_s}",
                 lambda: build_compound_sankey(data),
             )
-            st.plotly_chart(fig_sankey2, use_container_width=True, config={"displayModeBar": False})
+            st.plotly_chart(fig_sankey2, width="stretch", config={"displayModeBar": False})
         except (KeyError, ValueError) as e:
             safe_warn("Sankey error", e)
         section_card_close()
 
     from src.models.pitstop import get_shap_values
+
     from ..charts import build_contribution_bars
 
     section_card_open("What Drives This Call", "How much each signal moved the pit model on the latest lap shown")
     X_last, _, cols = prepare_X_y_multiclass(feat_view.sort_values("LapNumber").tail(1))
     st.plotly_chart(
         build_contribution_bars(get_shap_values(model.pit, X_last)[0], cols, scope="lap", top=8),
-        use_container_width=True, config={"displayModeBar": False},
+        width="stretch", config={"displayModeBar": False},
     )
     section_card_close()

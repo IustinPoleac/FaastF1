@@ -34,8 +34,10 @@ _TIMEOUT_S = 8.0
 
 def api_url() -> str | None:
     """Return the configured model-API base URL, or None for in-process mode."""
-    url = os.environ.get("FAASTF1_API_URL", "").strip()
-    return url.rstrip("/") or None
+    url = os.environ.get("FAASTF1_API_URL", "").strip().rstrip("/")
+    if url and not url.startswith(("http://", "https://")):
+        raise ValueError("FAASTF1_API_URL must start with http:// or https://")
+    return url or None
 
 
 def _normalise_mode(mode: str) -> str:
@@ -59,13 +61,14 @@ def _predict_via_api(url: str, X, feature_cols: list[str], *, alpha: float, mode
             "rows": _records(X, feature_cols),
         }
     ).encode("utf-8")
-    req = urllib.request.Request(
+    # The address comes from the FAASTF1_API_URL setting of whoever runs the app; api_url() only accepts http(s).
+    req = urllib.request.Request(  # noqa: S310
         f"{url}/predict/raw",
         data=payload,
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:
+    with urllib.request.urlopen(req, timeout=_TIMEOUT_S) as resp:  # noqa: S310
         body = json.loads(resp.read().decode("utf-8"))
     return {
         "probs": np.asarray(body["probs"], dtype=float),
@@ -93,16 +96,3 @@ def predict_pitstop(model, X, feature_cols: list[str], *, alpha: float = 0.10, m
     from src.models.pitstop import predict_with_uncertainty
 
     return predict_with_uncertainty(model, X, alpha=alpha, mode=mode)
-
-
-def api_health() -> dict | None:
-    """Best-effort GET /health for status display. None if unreachable/unset."""
-    url = api_url()
-    if url is None:
-        return None
-    try:
-        with urllib.request.urlopen(f"{url}/health", timeout=_TIMEOUT_S) as resp:
-            return json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, OSError, TimeoutError, ValueError) as exc:
-        log.warning("Model API health check failed at %s (%s)", url, exc)
-        return None

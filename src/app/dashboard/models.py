@@ -31,16 +31,6 @@ def load_xgb_multi():
         return None
 
 
-@st.cache_resource(show_spinner=False)
-def load_bilstm(n_features: int):
-    try:
-        from src.models.pitstop_lstm import load as _load
-        return _load(n_features)
-    except Exception as e:
-        log.warning("BiLSTM load failed: %s", e)
-        return None
-
-
 def align_X_to_model(
     model, X: np.ndarray, feature_cols: list[str]
 ) -> tuple[np.ndarray, list[str]]:

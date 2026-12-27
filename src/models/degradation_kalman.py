@@ -17,9 +17,10 @@ Process model: state persists with small noise on deg_rate
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
+
 import numpy as np
 import pandas as pd
-from dataclasses import dataclass, field
 
 from src.config import KF_CLIFF_THRESHOLD
 from src.utils.helpers import ensure_lap_time_seconds
@@ -173,22 +174,6 @@ def fit_kalman_per_stint(laps: pd.DataFrame) -> pd.DataFrame:
     return laps
 
 
-def project_lap_times(
-    base_pace: float,
-    deg_rate: float,
-    tyre_ages: np.ndarray,
-    fuel_laps: np.ndarray | None = None,
-) -> np.ndarray:
-    """
-    Project future lap times from current Kalman state.
-    Optionally include fuel correction (see _FUEL_SEC_PER_LAP).
-    """
-    projected = base_pace + deg_rate * tyre_ages
-    if fuel_laps is not None:
-        projected -= _FUEL_SEC_PER_LAP * fuel_laps
-    return projected
-
-
 def get_stint_summary(laps_with_kf: pd.DataFrame) -> pd.DataFrame:
     """Summarise Kalman-estimated deg rates per driver/compound/stint."""
     return (
@@ -208,7 +193,7 @@ if __name__ == "__main__":
     import sys
     sys.path.insert(0, ".")
     logging.basicConfig(level=logging.INFO)
-    from src.data.fetcher import load_session, get_laps
+    from src.data.fetcher import get_laps, load_session
 
     log.info("Running Kalman filter on 2023 Bahrain GP…")
     session = load_session(2023, "Bahrain Grand Prix")
