@@ -18,7 +18,7 @@ max-complexity = 15
 # These start as a script and first have to find the project folder.
 "scripts/*" = ["E402"]
 "experiments/*" = ["E402"]
-"src/app/dashboard/main.py" = ["E402"]
+"api/main.py" = ["E402"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

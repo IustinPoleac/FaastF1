@@ -22,7 +22,7 @@ values.dev.yaml
 .claude/settings.local.json
 .claude/scheduled_tasks.lock
 
-# ── Data cache (large + regenerable via scripts/precache_races.py) ──────────
+# ── Data cache (large + downloaded again when needed) ──────────
 # Anchored to repo root with a leading slash so this matches ONLY the top-level
 # FastF1 cache directory — NOT the src/data/ source package (processor, fetcher,
 # labeler, …), which the app, API, tests and CI workflows all import.

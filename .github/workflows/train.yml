@@ -1,6 +1,6 @@
 name: retrain
 
-# Retrains the models of the dashboard and the API and offers them as a download.
+# Retrains the models of the API and offers them as a download.
 # Started by hand: their training seasons are fixed in src/config.py, so a timer
 # would only rebuild the same model. (The site retrains by itself, see publish.yml.)
 # The training data comes from training/, nothing old has to be downloaded.

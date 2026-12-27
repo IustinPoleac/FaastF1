@@ -1,6 +1,6 @@
 name: publish
 
-# Puts the website (web/) on GitHub Pages and the Docker images on ghcr.io, but only after all checks pass.
+# Puts the website (web/) on GitHub Pages and the Docker image of the API on ghcr.io, but only after all checks pass.
 #   - on every push to main
 #   - every Monday: adds the races run since the last update, each predicted by a model trained on all
 #     races before it. Races already on the site stay as they are. New data is tested before it is saved.
@@ -121,24 +121,19 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
 
-  images:
+  api-image:
     needs: checks
     if: ${{ !cancelled() && github.event_name == 'push' && needs.checks.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    strategy:
-      matrix:
-        include:
-          - { name: faastf1-app, file: Dockerfile }
-          - { name: faastf1-api, file: api/Dockerfile }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Image names must be lower case
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/${{ matrix.name }}" >> "$GITHUB_ENV"
+      - name: The image name must be lower case
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/faastf1-api" >> "$GITHUB_ENV"
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -148,13 +143,13 @@ jobs:
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          file: ${{ matrix.file }}
+          file: api/Dockerfile
           push: true
           tags: |
             ${{ env.IMAGE }}:${{ github.sha }}
             ${{ env.IMAGE }}:latest
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          cache-from: type=gha,scope=faastf1-api
+          cache-to: type=gha,mode=max,scope=faastf1-api
 
   report:
     needs: [refresh, checks, save, website]

@@ -6,7 +6,6 @@ import pytest
 
 from src.data.fetcher import _add_pit_context, _compute_gaps, _positions_lost_if_pit
 from src.data.processor import build_feature_matrix, get_feature_columns, prepare_X_y
-from src.data.standings import compute_final_summary, is_dnf
 
 
 def _race(n_laps: int = 20) -> pd.DataFrame:
@@ -101,28 +100,6 @@ def test_kalman_removes_the_fuel_effect():
     laps = pd.DataFrame({"Driver": "AAA", "Stint": 1, "LapNumber": lap, "TyreLife": lap,
                          "LapTimeSeconds": 90 + 0.10 * lap - _FUEL_SEC_PER_LAP * lap})
     assert fit_kalman_per_stint(laps)["KF_DegRate"].iloc[-1] == pytest.approx(0.10, abs=0.03)
-
-
-@pytest.mark.parametrize("status,expected", [
-    ("Finished", False), ("Lapped", False), ("+1 Lap", False), ("+2 Laps", False),
-    ("Retired", True), ("Collision", True), ("Disqualified", True), ("Did not start", True),
-])
-def test_lapped_cars_did_finish(status, expected):
-    assert is_dnf(status) is expected
-
-
-def test_standings_include_sprints_and_merge_team_changes():
-    row = dict(FullName="A Driver", Position=1, GridPosition=1, DNF=0, FastestLap=0, PositionsGained=0)
-    df = pd.DataFrame([
-        dict(row, Driver="AAA", Constructor="Old", Round=1, Points=25, SessionType="Race"),
-        dict(row, Driver="AAA", Constructor="New", Round=2, Points=8, SessionType="Sprint"),
-        dict(row, Driver="AAA", Constructor="New", Round=2, Points=25, SessionType="Race"),
-    ])
-    table = compute_final_summary(df)
-    assert len(table) == 1
-    assert table.loc[0, "TotalPoints"] == 58
-    assert table.loc[0, "Constructor"] == "New"
-    assert table.loc[0, "Wins"] == 2
 
 
 def test_conformal_sets_cover_both_classes():

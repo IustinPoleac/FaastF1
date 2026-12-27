@@ -19,10 +19,10 @@ log = logging.getLogger(__name__)
 SCHEMA_VERSION = 2
 DATA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data"))
 RACE_DIR = os.path.join(DATA_DIR, "parquet", f"v{SCHEMA_VERSION}")
-DERIVED = ("kf", "deg", "label", "results")
+DERIVED = ("kf", "features", "results")
 # Raise the number when the code that computes the table changes. Unlike SCHEMA_VERSION this keeps
 # the downloaded laps, which can no longer be fetched again for every season.
-REVISION = {"kf": 2, "label": 2}
+REVISION = {"kf": 2}
 
 
 def safe_event_name(event_name: str) -> str:

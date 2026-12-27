@@ -27,10 +27,10 @@ jobs:
           python-version: "3.13"
       - run: pip install pip-audit
       # Two known holes have no fixed version yet and cannot be reached here:
-      #   CVE-2026-137940  Pillow, only when doing arithmetic on a crafted TIFF. Nothing here opens images; Streamlit installs it.
+      #   CVE-2026-137940  Pillow, only when doing arithmetic on a crafted TIFF. Nothing here opens images; FastF1 installs it.
       #   CVE-2026-92786   LightGBM, only when loading a crafted model file. It is used in experiments/, which loads none.
       - run: |
-          for file in requirements.txt api/requirements.txt requirements-test.txt requirements-agent.txt experiments/requirements.txt; do
+          for file in requirements.txt api/requirements.txt requirements-test.txt experiments/requirements.txt; do
             echo "::group::$file"
             pip-audit --strict --progress-spinner off -r "$file" --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-92786
             echo "::endgroup::"

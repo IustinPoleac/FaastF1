@@ -7,7 +7,6 @@ import fastf1
 import numpy as np
 import pandas as pd
 
-from src.config import CIRCUIT_DEG_MULTIPLIERS
 from src.utils.helpers import ensure_lap_time_seconds
 
 log = logging.getLogger(__name__)
@@ -65,12 +64,6 @@ def load_race_session(year: int, event_name: str):
     return openf1.load_session(year, int(event["RoundNumber"]), pd.Timestamp(event["EventDate"]))
 
 
-def get_laps(session: fastf1.core.Session) -> pd.DataFrame:
-    laps = session.laps.copy()
-    laps = laps[laps["IsAccurate"]].reset_index(drop=True)
-    return laps
-
-
 def get_weather(session: fastf1.core.Session) -> pd.DataFrame:
     return session.weather_data.copy()
 
@@ -105,7 +98,7 @@ def enrich_laps(
     Pass the UNFILTERED laps; see `_compute_gaps` and `_add_pit_context`.
 
     Adds: TrackTemp, SafetyCar, VSC, GapAhead, GapBehind,
-          TeammateAge, CircuitDegMultiplier, LapTimeSeconds.
+          TeammateAge, LapTimeSeconds.
     """
     laps = normalize_laps(laps)
     weather = get_weather(session)
@@ -121,7 +114,6 @@ def enrich_laps(
     laps["PositionsLostIfPit"] = _positions_lost_if_pit(laps)
     laps = _add_pit_context(laps)
     laps["TeammateAge"] = _compute_teammate_tyre_age(laps)
-    laps["CircuitDegMultiplier"] = CIRCUIT_DEG_MULTIPLIERS.get(event_name, 1.0)
     return laps
 
 

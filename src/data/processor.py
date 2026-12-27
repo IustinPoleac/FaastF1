@@ -67,16 +67,6 @@ def get_feature_columns() -> list[str]:
     return list(FEATURE_FILL)
 
 
-def get_target_column() -> str:
-    """Binary target: will pit in the next PIT_WINDOW laps."""
-    return "WillPitInN"
-
-
-def get_multiclass_target_column() -> str:
-    """Multi-class target: 0=no pit, 1=SOFT, 2=MEDIUM, 3=HARD."""
-    return "NextCompound"
-
-
 def _race_keys(df: pd.DataFrame, base: list[str]) -> list[str]:
     """Prefix race identity so a group never spans two Grands Prix."""
     return [c for c in ("Year", "EventName") if c in df.columns] + base
@@ -167,7 +157,6 @@ def _add_race_context(df: pd.DataFrame) -> pd.DataFrame:
         df[col] = pd.to_numeric(_col(df, col, np.nan), errors="coerce")
     for col in ("StopsMade", "NeedsCompoundChange"):
         df[col] = _col(df, col, 0).fillna(0)
-    df["CircuitDegMultiplier"] = _col(df, "CircuitDegMultiplier", 1.0).fillna(1.0)
 
     df["GapAhead"] = pd.to_numeric(_col(df, "GapAhead", np.nan), errors="coerce").clip(0, GAP_CAP_S)
     df["UndercutOpportunity"] = (
@@ -194,8 +183,6 @@ def _add_targets(df: pd.DataFrame) -> pd.DataFrame:
         raise KeyError("LapsUntilPit missing: build laps with fetcher.build_race_laps()")
     due = df["LapsUntilPit"].between(1, PIT_WINDOW)
     df["WillPitInN"] = due.astype(int)
-    green = (df["SafetyCar"] == 0) & (df["VSC"] == 0)
-    df["WillPitStrategic"] = (due & green).astype(int)
     df["NextCompound"] = (
         df["NextStintCompound"].map(COMPOUND_TO_IDX).where(due, 0).fillna(0).astype(int)
     )
@@ -224,20 +211,12 @@ def modelling_rows(df: pd.DataFrame) -> pd.DataFrame:
     return df[keep]
 
 
-def prepare_X_y(df: pd.DataFrame, target: str = "binary"):
-    """Return (X, y, feature_cols) for sklearn/XGBoost.
-
-    target: 'binary' uses WillPitInN, 'multiclass' uses NextCompound.
-    """
+def prepare_X_y(df: pd.DataFrame):
+    """(inputs, whether a stop followed, names of the inputs) for the models."""
     cols = get_feature_columns()
     missing = [c for c in cols if c not in df.columns]
     if missing:
         raise ValueError(f"Feature frame is missing {missing}; rebuild it with build_feature_matrix().")
     X = df[cols].apply(pd.to_numeric, errors="coerce").fillna(FEATURE_FILL).to_numpy(dtype=float)
-    y_col = get_multiclass_target_column() if target == "multiclass" else get_target_column()
-    y = df[y_col].to_numpy() if y_col in df.columns else np.zeros(len(df), dtype=int)
+    y = df["WillPitInN"].to_numpy() if "WillPitInN" in df.columns else np.zeros(len(df), dtype=int)
     return X, y, cols
-
-
-def prepare_X_y_multiclass(df: pd.DataFrame):
-    return prepare_X_y(df, target="multiclass")

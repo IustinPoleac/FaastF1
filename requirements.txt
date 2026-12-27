@@ -1,7 +1,6 @@
-# Everything the site export and the dashboard need. Versions are exact, so a build today and a
-# build next year install the same thing. Dependabot proposes updates, security.yml checks them.
-streamlit==1.69.0
-plotly==7.2.0
+# Everything needed to get the races, train the models and write the data of the site. Versions are exact,
+# so a build today and a build next year install the same thing. Dependabot proposes updates, security.yml
+# checks them.
 
 # Race data
 fastf1==3.10.0

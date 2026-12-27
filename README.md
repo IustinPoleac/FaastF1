@@ -46,7 +46,7 @@ flowchart LR
   F --> G[JSON files<br/>src/export]
   B --> G
   G --> H[Website<br/>web/]
-  F --> I[Dashboard and API<br/>for local use]
+  F --> I[Model API<br/>api/]
   H --> J{All checks<br/>pass?}
   J -->|yes| K[GitHub Pages]
   J -->|no| L[Nothing changes]
@@ -64,17 +64,16 @@ site. If a check fails, the site stays as it was and an issue is opened.
 | XGBoost | LightGBM, random forest, logistic regression, neural network | Level with LightGBM and ahead of the rest. The neural network came last: [comparison](experiments/results.md) |
 | Three laps ahead | Five laps | Five would raise the score, but a warning that vague is no use to a pit wall |
 | Real percentages | Giving stops more weight in training | Weighting finds more stops, but then "30%" no longer means 30% |
-| Static site (Astro) | A running Streamlit app | Opens at once, costs nothing, cannot go down, and has no server to attack |
-| Word search for the AI strategist | A vector database | The library has a few dozen passages. The database added 100 MB and packages with known holes |
+| Static site (Astro) | The Streamlit dashboard this project started as | Opens at once, costs nothing, cannot go down, and has no server to attack |
 
 What did not help, so you do not have to try it: more seasons (twice the races gave 1.4 points), fresh tyre sets,
 practice pace, pit lane time as an input, and team radio (only 5% of stops had a public message shortly before).
 
 ## How it is tested
 
-- **Python, 113 tests.** Races cut off at the moment of a prediction must give the same inputs
+- **Python, 84 tests.** Races cut off at the moment of a prediction must give the same inputs
   (`tests/test_field.py`). Two real races, one dry and one wet, are exported again and compared with what is on the
-  site. Every tab of the dashboard is opened. Nothing in the tests uses the internet.
+  site. Nothing in the tests uses the internet.
 - **Browser, 66 tests** on a desktop and a phone screen: every kind of page in both themes, the replay against its data
   file, keyboard, printing, no JavaScript, broken links, and an accessibility check (WCAG 2.2 AA) on every part.
 - **Security:** all packages against known holes and a code scan, on every push and every Monday.
@@ -89,17 +88,15 @@ npm install
 npm run dev
 ```
 
-Dashboard, with Python 3.13:
+Data and models, with Python 3.13:
 
 ```sh
 python -m venv .venv
 .venv/Scripts/activate            # Windows. On Mac and Linux: source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run src/app/dashboard/main.py
 ```
 
-Dashboard and model API together: `docker compose up --build`, then open http://localhost:8000.
-For the AI strategist, also install `requirements-agent.txt` and put `ANTHROPIC_API_KEY=...` in a `.env` file.
+Model API, with Docker: `docker compose up --build`, then open http://localhost:8001/docs to try it.
 
 | Job | Command |
 | --- | --- |
@@ -118,13 +115,17 @@ For the AI strategist, also install `requirements-agent.txt` and put `ANTHROPIC_
 | `src/data/` | Getting and cleaning laps, the inputs of the model (`processor.py`, `field.py`), overtakes, pit times |
 | `src/models/` | Training, testing, prediction sets, explanations, tyre wear |
 | `src/export/` | The JSON files behind the website |
-| `src/app/dashboard/` | Streamlit workbench with eleven detailed views |
 | `api/` | FastAPI service around the same models |
 | `web/` | The website: Astro, plain TypeScript, no framework in the browser |
 | `experiments/` | The comparison of algorithms |
 | `training/`, `artifacts/` | Model inputs of every race since 2021, and the saved models with their results |
 
 More on the sources and how overtakes are found: [docs/data.md](docs/data.md).
+
+## Who made this
+
+Iustin Poleac, with Claude (Anthropic's AI) as co-author. The code is under the [MIT licence](LICENSE). The race data
+belongs to its sources and follows their terms.
 
 ## Notice
 

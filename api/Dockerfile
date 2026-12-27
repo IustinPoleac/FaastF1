@@ -1,6 +1,5 @@
 # syntax=docker/dockerfile:1
-# Lightweight API image — XGBoost + FastAPI only, no Streamlit.
-# Built from project root: docker build -f api/Dockerfile -t faastf1-api .
+# The model API. From the project folder: docker compose up --build
 
 FROM python:3.13.18-slim
 

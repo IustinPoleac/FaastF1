@@ -7,8 +7,8 @@ What to know about the parts:
 
 - **Website:** static files. No accounts, no cookies, no forms, no visitor data. A content security policy in every page
   only allows scripts that were part of the build.
-- **Dashboard and API:** meant for your own computer. They have no login, so `compose.yaml` only opens them to that
-  computer. Do not put them on the internet without a login in front.
+- **Model API:** meant for your own computer. It has no login, so `compose.yaml` only opens it to that computer. Do
+  not put it on the internet without a login in front.
 - **Models:** saved as JSON, not pickle, because loading a pickle file can run code.
 
 Every push and every Monday, `security.yml` checks all packages against known holes and scans the code. Two holes

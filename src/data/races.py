@@ -8,9 +8,7 @@ import pandas as pd
 
 from src.data.cache import read_derived, read_race, save_derived, save_race_laps
 from src.data.fetcher import build_race_laps, load_race_session
-from src.data.labeler import add_strategic_labels
 from src.data.processor import build_feature_matrix
-from src.models.degradation import fit_degradation_rates
 from src.models.degradation_kalman import fit_kalman_per_stint
 
 _RESULT_COLUMNS = [
@@ -23,8 +21,7 @@ _RESULT_COLUMNS = [
 class RaceFrames:
     all_laps: pd.DataFrame   # every lap, in-laps and SC laps included
     kf: pd.DataFrame
-    features: pd.DataFrame   # one row per lap, labels included
-    degradation: pd.DataFrame
+    features: pd.DataFrame   # one row per lap, with what happened next
     results: pd.DataFrame    # official classification; empty if unavailable
     source: str              # "cache" or "live"
 
@@ -58,12 +55,6 @@ def load_race(year: int, event_name: str) -> RaceFrames:
         return frame
 
     kf = get("kf", lambda: fit_kalman_per_stint(laps))
-    deg = get("deg", lambda: fit_degradation_rates(laps[laps["IsAccurate"].astype(bool)]))
-
-    def build_labels() -> pd.DataFrame:
-        medians = deg.groupby("Compound")["DegRate"].median().to_dict() if not deg.empty else None
-        return add_strategic_labels(build_feature_matrix(laps), medians)
-
-    features = get("label", build_labels)
+    features = get("features", lambda: build_feature_matrix(laps))
     results = cached.get("results")
-    return RaceFrames(laps, kf, features, deg, pd.DataFrame() if results is None else results, source)
+    return RaceFrames(laps, kf, features, pd.DataFrame() if results is None else results, source)

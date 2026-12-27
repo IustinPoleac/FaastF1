@@ -1,3 +1,0 @@
-# Only for the AI strategist tab of the dashboard.
-anthropic==2.25.0
-python-dotenv==1.2.5

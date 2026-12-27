@@ -9,8 +9,7 @@ Endpoints:
 Run locally:
     uvicorn api.main:app --port 8001 --reload
 
-The dashboard calls this service when FAASTF1_API_URL is set and otherwise runs
-the models itself.
+Interactive documentation: http://localhost:8001/docs
 """
 
 import hashlib
@@ -132,41 +131,8 @@ class HealthResponse(BaseModel):
     multi_model_version: str | None = None
 
 
-# Upper bound on rows per /predict/raw call. The dashboard calls this per driver
-# (≤ one race distance of laps), so this is comfortably above real usage while
-# still bounding memory/CPU for a single request.
-MAX_RAW_ROWS = 2000
-
-
-class RawPredictRequest(BaseModel):
-    """Batch of feature rows for a single model (binary OR multiclass).
-
-    `rows` are keyed by feature name; missing features get the training defaults. This endpoint is the
-    decoupling seam: the Streamlit dashboard POSTs feature rows here instead of
-    importing and running the model itself.
-    """
-
-    mode: str = Field("binary", pattern="^(binary|multi|multiclass)$")
-    alpha: float = Field(0.10, ge=0.0, le=1.0, description="1 - desired conformal coverage")
-    rows: list[dict[str, float]] = Field(default_factory=list)
-
-
-class RawPredictResponse(BaseModel):
-    """Mirror of src.models.pitstop.predict_with_uncertainty's return dict,
-    JSON-serialised. The client rebuilds numpy arrays from these lists."""
-
-    mode: str
-    probs: list[list[float]]
-    pred_class: list[int]
-    pred_set: list[list[int]]
-    confidence: list[float]
-    threshold: float
-    n_rows: int
-    n_features: int
-
-
 # ---------------------------------------------------------------------------
-# Core prediction logic (shared by single and batch endpoints)
+# Prediction (shared by both endpoints)
 # ---------------------------------------------------------------------------
 
 def _to_array(features: LapFeatures) -> np.ndarray:
@@ -246,45 +212,3 @@ def predict_batch(feature_list: list[LapFeatures]) -> list[PredictionResponse]:
             detail="One or both models are not loaded. Train them first: python -m src.models.pitstop",
         )
     return [_run_prediction(f) for f in feature_list]
-
-
-@app.post("/predict/raw", response_model=RawPredictResponse)
-def predict_raw(req: RawPredictRequest) -> RawPredictResponse:
-    """Low-level batch inference returning the full uncertainty dict.
-
-    Unlike /predict (which fuses binary + multiclass into a strategy verdict),
-    this runs ONE model and returns raw class probabilities, conformal
-    prediction sets, per-row confidence and the conformal threshold — exactly
-    what the dashboard's charts need. It is the seam that lets Streamlit run as
-    a pure client of the model service.
-    """
-    mode = "binary" if req.mode == "binary" else "multi"
-    model = _binary_model if mode == "binary" else _multi_model
-    if model is None:
-        raise HTTPException(
-            status_code=503,
-            detail=f"{mode} model is not loaded. Train it first: python -m src.models.pitstop",
-        )
-    if len(req.rows) > MAX_RAW_ROWS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Row count {len(req.rows)} exceeds limit {MAX_RAW_ROWS}.",
-        )
-    if not req.rows:
-        return RawPredictResponse(
-            mode=mode, probs=[], pred_class=[], pred_set=[], confidence=[],
-            threshold=0.5, n_rows=0, n_features=len(FEATURE_COLUMNS),
-        )
-
-    X = _rows_to_matrix(req.rows)
-    out = predict_with_uncertainty(model, X, alpha=req.alpha, mode=mode)
-    return RawPredictResponse(
-        mode=mode,
-        probs=out["probs"].tolist(),
-        pred_class=[int(c) for c in out["pred_class"]],
-        pred_set=[[int(i) for i in s] for s in out["pred_set"]],
-        confidence=[float(c) for c in out["confidence"]],
-        threshold=float(out["threshold"]),
-        n_rows=int(X.shape[0]),
-        n_features=int(X.shape[1]),
-    )

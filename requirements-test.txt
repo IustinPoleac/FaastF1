@@ -1,4 +1,4 @@
-# What CI installs: the app, the API and the tools that check them.
+# What the checks install: the project, the API and the tools that check them.
 -r requirements.txt
 -r api/requirements.txt
 pytest==9.2.0

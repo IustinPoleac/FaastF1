@@ -172,34 +172,3 @@ def fit_kalman_per_stint(laps: pd.DataFrame) -> pd.DataFrame:
     laps["KF_DegCliff"] = (rate_diff > KF_CLIFF_THRESHOLD).fillna(False).astype(int)
 
     return laps
-
-
-def get_stint_summary(laps_with_kf: pd.DataFrame) -> pd.DataFrame:
-    """Summarise Kalman-estimated deg rates per driver/compound/stint."""
-    return (
-        laps_with_kf.groupby(["Driver", "Compound", "Stint"])
-        .agg(
-            AvgKFDegRate=("KF_DegRate", "mean"),
-            FinalKFDegRate=("KF_DegRate", "last"),
-            CliffLaps=("KF_DegCliff", "sum"),
-            StintLen=("LapNumber", "count"),
-        )
-        .reset_index()
-        .sort_values("FinalKFDegRate", ascending=False)
-    )
-
-
-if __name__ == "__main__":
-    import sys
-    sys.path.insert(0, ".")
-    logging.basicConfig(level=logging.INFO)
-    from src.data.fetcher import get_laps, load_session
-
-    log.info("Running Kalman filter on 2023 Bahrain GP…")
-    session = load_session(2023, "Bahrain Grand Prix")
-    laps = get_laps(session)
-    laps_kf = fit_kalman_per_stint(laps)
-
-    print(laps_kf[["Driver", "LapNumber", "Compound", "TyreLife", "KF_DegRate", "KF_DegCliff"]].head(20))
-    log.info("Stint summary:")
-    print(get_stint_summary(laps_kf).head(15))

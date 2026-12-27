@@ -29,7 +29,7 @@ updates:
     groups:
       actions: { patterns: ["*"] }
   - package-ecosystem: docker
-    directories: ["/", "/api"]
+    directory: /api
     schedule: { interval: monthly }
     cooldown: { default-days: 7 }
     ignore:
