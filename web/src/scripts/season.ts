@@ -1,5 +1,6 @@
 import type { Season } from '../lib/types';
-import { GREY, niceTicks, Plot } from './charts';
+import { niceTicks } from '../lib/ticks';
+import { GREY, Plot } from './charts';
 
 class SeasonPoints extends HTMLElement {
   connectedCallback() {

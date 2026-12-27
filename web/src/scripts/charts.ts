@@ -1,16 +1,46 @@
+import { lapTicks } from '../lib/ticks';
 import { make, shape } from './dom';
 
 /** One floating label for every chart on the page. */
 let tip: HTMLDivElement | undefined;
-const showTip = (text: string, x: number, y: number) => {
-  tip ??= document.body.appendChild(make('div', 'tip'));
+let undo: (() => void) | undefined;
+const hideTip = () => {
+  if (tip) tip.hidden = true;
+  undo?.();
+  undo = undefined;
+};
+/** `after` puts back what the chart changed to point at the value. */
+const showTip = (text: string, x: number, y: number, after?: () => void) => {
+  if (!tip) {
+    tip = document.body.appendChild(make('div', 'tip'));
+    // A finger hides what it points at, so on a touch screen the label stays after a tap. It goes when the
+    // reader does anything else. Browsers do not always say that a finger has left the chart.
+    addEventListener('scroll', hideTip, { capture: true, passive: true });
+    addEventListener('pointerdown', hideTip, { capture: true });
+    addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+    addEventListener('resize', hideTip);
+    addEventListener('pagehide', hideTip);
+    document.addEventListener('part', hideTip);
+  }
+  undo = after;
   tip.textContent = text;
   tip.hidden = false;
   const box = tip.getBoundingClientRect();
   const left = x + 14 + box.width > innerWidth ? x - box.width - 14 : x + 14;
   tip.style.transform = `translate(${Math.max(4, left)}px, ${Math.max(4, y - box.height - 10)}px)`;
 };
-const hideTip = () => { if (tip) tip.hidden = true; };
+/**
+ * After a tap, Safari also reports a mouse at that spot, and again each time the page has scrolled. That one would
+ * bring the label back over whatever is there now. A real mouse is somewhere else than it was.
+ */
+const last = { x: NaN, y: NaN };
+addEventListener('mousemove', (e) => { last.x = e.clientX; last.y = e.clientY; }, { capture: true, passive: true });
+const noHover = matchMedia('(any-hover: none)');
+const unmoved = (e: PointerEvent) =>
+  e.type === 'pointermove' && e.pointerType === 'mouse' && (noHover.matches || Math.hypot(e.clientX - last.x, e.clientY - last.y) < 2);
+
+/** A mouse that leaves the chart is done with it. A finger always leaves, the moment it is lifted. */
+const leave = (e: PointerEvent) => { if (e.pointerType === 'mouse') hideTip(); };
 
 export interface Line {
   id: string;
@@ -56,7 +86,7 @@ export class Plot {
     new ResizeObserver(() => { if (this.chart && host.clientWidth !== this.place.width) this.draw(this.chart); }).observe(host);
     this.svg.addEventListener('pointermove', (e) => this.hover(e));
     this.svg.addEventListener('pointerdown', (e) => this.hover(e));
-    this.svg.addEventListener('pointerleave', () => { hideTip(); this.svg.querySelector('.near')?.remove(); });
+    this.svg.addEventListener('pointerleave', leave);
     this.svg.addEventListener('click', (e) => {
       const hit = this.nearest(e);
       if (hit) this.chart?.pick?.(hit.line.id);
@@ -139,6 +169,7 @@ export class Plot {
   }
 
   private hover(e: PointerEvent) {
+    if (unmoved(e)) return;
     const hit = this.nearest(e);
     this.svg.querySelector('.near')?.remove();
     if (!hit || !this.chart) return hideTip();
@@ -148,7 +179,7 @@ export class Plot {
       shape('circle', { cx: this.place.sx(hit.x), cy: this.place.sy(hit.y), r: 5, class: 'dot' }),
     );
     this.svg.append(g);
-    showTip(this.chart.tip(hit.line, hit.x, hit.y), e.clientX, e.clientY);
+    showTip(this.chart.tip(hit.line, hit.x, hit.y), e.clientX, e.clientY, () => g.remove());
   }
 }
 
@@ -207,6 +238,7 @@ export const heat = (
   host.append(axis);
 
   const over = (e: PointerEvent) => {
+    if (unmoved(e)) return;
     const button = (e.target as Element).closest<HTMLElement>('button.heat-row');
     const box = button?.querySelector('svg')?.getBoundingClientRect();
     if (!button || !box || e.clientX < box.left) return hideTip();
@@ -216,25 +248,9 @@ export const heat = (
   };
   host.onpointermove = over;
   host.onpointerdown = over;
-  host.onpointerleave = hideTip;
+  host.onpointerleave = leave;
 };
 
 export const markHeat = (host: Element, id: string) => {
   for (const b of host.querySelectorAll<HTMLElement>('button.heat-row')) b.setAttribute('aria-pressed', String(b.dataset.id === id));
-};
-
-/** Lap 1, then round numbers. */
-export const lapTicks = (laps: number) => {
-  const step = laps > 40 ? 10 : 5;
-  return [1, ...Array.from({ length: Math.floor(laps / step) }, (_, i) => (i + 1) * step)];
-};
-
-/** Round tick values covering a range. */
-export const niceTicks = (from: number, to: number, about = 5) => {
-  const raw = (to - from) / about || 1;
-  const size = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * size).find((s) => s >= raw)!;
-  const out: number[] = [];
-  for (let v = Math.ceil(from / step) * step; v <= to + step * 1e-6; v += step) out.push(Math.round(v * 1e6) / 1e6);
-  return out;
 };

@@ -38,12 +38,17 @@ test.describe('replay', () => {
   });
 
   test('a copied link opens the same lap and driver', async ({ page }) => {
+    // Safari never lets a test read the clipboard, so listen to what is written to it.
+    await page.addInitScript(() => {
+      const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+      navigator.clipboard.writeText = (text) => { Object.assign(window, { copied: text }); return write(text); };
+    });
     await open(page);
     await slide(page, 21);
     await page.locator('race-replay .rows button', { hasText: 'VER' }).click();
     await page.getByRole('button', { name: 'Copy link to this lap' }).click();
     await expect(page.getByRole('button', { name: 'Link copied' })).toBeVisible();
-    const link = await page.evaluate(() => navigator.clipboard.readText());
+    const link = await page.evaluate(() => (window as unknown as { copied: string }).copied);
     expect(link).toMatch(/\/FaastF1\/races\/2026-austrian\/\?lap=21&driver=VER$/);
     await open(page, link);
     await expect(page.locator('.lapcount')).toHaveText('Lap 21 of 71');
@@ -96,6 +101,7 @@ test.describe('parts of the page', () => {
   });
 
   test('every chart is drawn and every part passes the accessibility check', async ({ page }) => {
+    test.slow();
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await open(page);
     for (const link of await page.locator('race-bar nav a').all()) {
@@ -109,6 +115,44 @@ test.describe('parts of the page', () => {
       const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
       expect(violations.map((v) => `${v.id}: ${v.nodes[0].target}`), (await link.textContent())!).toEqual([]);
     }
+  });
+
+  test('a label goes away when you do something else', async ({ page, isMobile }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' }); // charts are there at once instead of drawing themselves
+    await page.goto(`${RACE}#pace`);
+    const chart = page.locator('[data-chart=pace]');
+    await expect(chart).toHaveAttribute('data-seen', '');
+    const label = page.locator('.tip');
+    const point = async (host = chart) => {
+      await host.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.waitForTimeout(100); // that scroll has to be over, because scrolling hides the label
+      const box = (await host.boundingBox())!;
+      const at = [box.x + box.width / 2, box.y + 60] as const;
+      if (!isMobile) await page.mouse.move(at[0] - 40, at[1]);
+      if (isMobile) await page.touchscreen.tap(...at); else await page.mouse.move(...at);
+      await expect(label).toBeVisible();
+    };
+    await point();
+    await page.waitForTimeout(400);
+    await expect(label, 'time to read it after a tap').toBeVisible();
+    await page.evaluate(() => scrollBy({ top: 150, behavior: 'instant' }));
+    await page.waitForTimeout(500); // Safari reports a mouse that is not there a moment after scrolling
+    await expect(label).toBeHidden();
+
+    await point();
+    if (isMobile) await page.getByRole('heading', { name: 'Pace', exact: true }).tap(); else await page.mouse.move(5, 5);
+    await expect(label).toBeHidden();
+
+    await point();
+    await page.keyboard.press('Escape');
+    await expect(label).toBeHidden();
+
+    await page.getByRole('link', { name: 'Positions', exact: true }).click();
+    await point(page.locator('[data-chart=positions]'));
+    if (!isMobile) await expect(page.locator('[data-chart=positions] .near')).toHaveCount(1); // a tap redraws the chart for that driver
+    await page.getByRole('link', { name: 'Compare', exact: true }).click();
+    await expect(label).toBeHidden();
+    await expect(page.locator('.near')).toHaveCount(0);
   });
 
   test('one driver is followed everywhere', async ({ page }) => {

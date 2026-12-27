@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { lapTicks, niceTicks } from '../src/scripts/charts';
+import { lapTicks, niceTicks } from '../src/lib/ticks';
 import { spotAt, spotsOf } from '../src/lib/track';
 
 test.skip(({ viewport }) => (viewport?.width ?? 0) < 700, 'nothing here depends on the screen');

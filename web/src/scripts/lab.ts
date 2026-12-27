@@ -1,6 +1,7 @@
 import { lapTime, median, signed, TYRE_NAMES } from '../lib/format';
 import type { Driver, DriverDetail, Race, RaceDetail } from '../lib/types';
-import { GREY, heat, lapTicks, markHeat, niceTicks, Plot, type Line } from './charts';
+import { lapTicks, niceTicks } from '../lib/ticks';
+import { GREY, heat, markHeat, Plot, type Line } from './charts';
 import { getPick, load, make, onPick, setPick } from './dom';
 
 const TYRE_LINE = { SOFT: 'var(--soft)', MEDIUM: 'var(--medium-line)', HARD: 'var(--hard-line)' } as const;
