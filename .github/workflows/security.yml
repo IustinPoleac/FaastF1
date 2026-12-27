@@ -1,0 +1,67 @@
+name: security
+
+# Looks for known holes in everything the project installs, and for risky code in the project itself.
+# On every push and pull request, and weekly, because most holes are found long after a version came out.
+
+on:
+  push:
+    branches: [main]
+  pull_request: {}
+  schedule:
+    - cron: "11 6 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  python-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install pip-audit
+      # Two known holes have no fixed version yet and cannot be reached here:
+      #   CVE-2026-137940  Pillow, only when doing arithmetic on a crafted TIFF. Nothing here opens images; Streamlit installs it.
+      #   CVE-2026-92786   LightGBM, only when loading a crafted model file. It is used in experiments/, which loads none.
+      - run: |
+          for file in requirements.txt api/requirements.txt requirements-test.txt requirements-agent.txt experiments/requirements.txt; do
+            echo "::group::$file"
+            pip-audit --strict --progress-spinner off -r "$file" --ignore-vuln CVE-2026-137940 --ignore-vuln CVE-2026-92786
+            echo "::endgroup::"
+          done
+
+  website-packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm audit
+        working-directory: web
+
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

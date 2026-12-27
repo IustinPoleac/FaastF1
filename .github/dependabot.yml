@@ -1,0 +1,32 @@
+# Proposes new versions once a month, in one pull request per group. Security fixes come at once; everything else
+# waits a week, because hijacked releases are usually found within days.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directories: ["/", "/api", "/experiments"]
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      python: { patterns: ["*"] }
+    ignore:
+      # The saved models and the published predictions were made with these. Upgrade them together and export again.
+      - { dependency-name: xgboost, update-types: ["version-update:semver-major", "version-update:semver-minor"] }
+      - { dependency-name: numpy, update-types: ["version-update:semver-major", "version-update:semver-minor"] }
+      - { dependency-name: pandas, update-types: ["version-update:semver-major", "version-update:semver-minor"] }
+      - { dependency-name: scikit-learn, update-types: ["version-update:semver-major", "version-update:semver-minor"] }
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      website: { patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: docker
+    directories: ["/", "/api"]
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
