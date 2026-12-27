@@ -17,6 +17,9 @@
   --call: light-dark(#2a3fe0, #e10a17);
   --call-ink: light-dark(#2a3fe0, #ff5054);
   --call-soft: light-dark(#dfe3fb, #3f1117);
+  /* A stop is likely: the same colour, held back. On the black pit board it is the same day and night. */
+  --likely: light-dark(#c6cef9, #5a141b);
+  --likely-board: light-dark(#26317e, #5a141b);
 
   /* Overtakes on the track, from few to many. */
   --few: light-dark(#c3cbf7, #55161a);

@@ -125,7 +125,7 @@ def _decision_readout_html(state: dict, data: SessionData, xgb_binary, xgb_multi
 
     def _compute() -> str:
         import numpy as np
-        from src.config import PIT_DECISION_THRESHOLD, PIT_WINDOW
+        from src.config import PIT_BOX_THRESHOLD, PIT_DECISION_THRESHOLD, PIT_WINDOW
         from src.data.processor import prepare_X_y, prepare_X_y_multiclass
         from src.app.dashboard.inference import predict_pitstop
         from src.app.dashboard.theme import COMPOUND_NAMES
@@ -144,10 +144,10 @@ def _decision_readout_html(state: dict, data: SessionData, xgb_binary, xgb_multi
             best = int(np.asarray(rm["probs"])[-1, 1:].argmax()) + 1
             fit_txt = COMPOUND_NAMES.get(best, "")
 
-        if p_now >= PIT_DECISION_THRESHOLD:
-            verdict, v_color = "PIT WINDOW", COLORS["accent"]
-        elif p_now >= PIT_DECISION_THRESHOLD / 2:
-            verdict, v_color = "WATCH", COLORS["medium"]
+        if p_now >= PIT_BOX_THRESHOLD:
+            verdict, v_color = "BOX", COLORS["accent"]
+        elif p_now >= PIT_DECISION_THRESHOLD:
+            verdict, v_color = "STOP LIKELY", COLORS["medium"]
         else:
             verdict, v_color = "STAY OUT", COLORS["text_2"]
         detail = f"lap {int(drv['LapNumber'].iloc[-1])} · {p_now:.0%} chance of a stop in the next {PIT_WINDOW} laps"

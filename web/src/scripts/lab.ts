@@ -7,7 +7,7 @@ const TYRE_LINE = { SOFT: 'var(--soft)', MEDIUM: 'var(--medium-line)', HARD: 'va
 const INK = 'var(--ink)';
 const RIVAL = 'var(--rival)';
 
-const chanceStep = (c: number, alert: number) => (c >= alert ? 'c5' : c >= 15 ? 'c4' : c >= 10 ? 'c3' : c >= 5 ? 'c2' : 'c1');
+const chanceStep = (c: number, likely: number, box: number) => (c >= box ? 'c5' : c >= likely ? 'c4' : c >= 10 ? 'c3' : c >= 5 ? 'c2' : 'c1');
 const paceStep = (d: number) =>
   d <= -1.5 ? 'p1' : d <= -0.75 ? 'p2' : d <= -0.25 ? 'p3' : d < 0.25 ? 'p4' : d < 0.75 ? 'p5' : d < 1.5 ? 'p6' : 'p7';
 
@@ -96,7 +96,7 @@ class RaceLab extends HTMLElement {
 
     const chance = this.host('chance');
     if (chance) {
-      heat(chance, grid((car, i) => (car.chance[i] === null ? '' : chanceStep(car.chance[i]!, Number(this.dataset.alert)))), race.laps, neutral, (id, lap) => {
+      heat(chance, grid((car, i) => (car.chance[i] === null ? '' : chanceStep(car.chance[i]!, Number(this.dataset.likely), Number(this.dataset.box)))), race.laps, neutral, (id, lap) => {
         const car = this.byCode.get(id)!, i = at(car, lap);
         if (i < 0) return '';
         const now = car.stops.includes(lap) ? 'stops' : car.chance[i] === null ? 'no prediction' : `${car.chance[i]}% pit chance`;

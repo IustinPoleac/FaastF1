@@ -4,10 +4,18 @@
 # Pit stop prediction
 # ---------------------------------------------------------------------------
 PIT_WINDOW = 3               # predict pit within next N laps
-# Probability above which "PIT NOW" is signalled. Chosen to maximise F1 on 2023 to
+# From this probability a stop is called likely. Chosen to maximise F1 on 2023 to
 # 2025, each season scored by a model of the seasons before it. Only about 1 lap
 # in 12 is followed by a stop, so 25% already means three times the normal risk.
 PIT_DECISION_THRESHOLD = 0.25
+# From this probability the call is "box": more likely than not. In the dry races of
+# 2022 to 2026 it was right 54 to 65% of the time, before about a third of the stops.
+PIT_BOX_THRESHOLD = 0.50
+
+
+def pit_call(p: float) -> str:
+    """The call shown for a pit probability: "box", "stop likely" or "stay out"."""
+    return "box" if p >= PIT_BOX_THRESHOLD else "stop likely" if p >= PIT_DECISION_THRESHOLD else "stay out"
 
 # ---------------------------------------------------------------------------
 # Strategic labeling thresholds

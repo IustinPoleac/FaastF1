@@ -17,6 +17,7 @@ const facts: [string, string][] = [
   ['Laps led', [...led].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${names.get(c)} ${n}`).join(', ')],
   ['Lead changes', changes ? `${changes}, counted at the end of each lap` : 'None'],
   ['Pit stops', `${race.stops}${race.perCar === null ? '' : `, ${race.perCar} for each car that finished`}`],
+  ['Time lost by a stop', `About ${Math.round(race.pitTime)} s, less behind a safety car`],
   ['Safety car', race.laps <= 5 ? 'All laps' : race.neutral ? `${count(race.neutral, 'lap')}, virtual safety car included` : 'None'],
 ];
 if (detail.best) facts.push(['Fastest lap', `${names.get(detail.best.code)}, ${lapTime(detail.best.time)} on lap ${detail.best.lap}`]);

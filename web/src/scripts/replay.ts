@@ -27,7 +27,10 @@ class RaceReplay extends HTMLElement {
   private stopWatching?: () => void;
 
   private q = <T extends Element = HTMLElement>(sel: string) => this.querySelector<T>(sel)!;
-  private get alertAt() { return Number(this.dataset.alert); }
+  private get likelyAt() { return Number(this.dataset.likely); }
+  private get boxAt() { return Number(this.dataset.box); }
+  /** 'call' for a box call, 'likely' for the weaker one, else nothing. */
+  private level(c: number | null) { return c === null ? '' : c >= this.boxAt ? 'call' : c >= this.likelyAt ? 'likely' : ''; }
 
   async connectedCallback() {
     this.lap = Number(this.dataset.lap) || 1;
@@ -202,7 +205,7 @@ class RaceReplay extends HTMLElement {
       get('.age').textContent = d.tyre[i] === '?' ? 'No data' : String(d.age[i]);
       const c = d.chance[i];
       const inPit = d.stops.includes(this.lap);
-      chance.className = `chance${inPit || c === null ? ' quiet' : c >= this.alertAt ? ' call' : ''}`;
+      chance.className = `chance ${inPit || c === null ? 'quiet' : this.level(c)}`;
       chance.textContent = inPit ? 'In pit' : c === null ? '' : `${c}%`;
     }
   }
@@ -226,7 +229,7 @@ class RaceReplay extends HTMLElement {
     const left = this.race.laps - this.lap;
     const c = i < 0 ? null : d.chance[i];
     const inPit = d.stops.includes(this.lap);
-    const call = !inPit && c !== null && c >= this.alertAt;
+    const level = inPit ? '' : this.level(c);
     const ahead = this.dataset.window;
 
     const code = this.q('.b-code');
@@ -237,8 +240,8 @@ class RaceReplay extends HTMLElement {
     this.q('.b-pos').textContent = i < 0 ? 'OUT' : `P${d.pos[i] ?? ''}`;
     this.q('.b-left').textContent = `L${left}`;
     const plate = this.q('.b-call');
-    plate.textContent = inPit ? 'IN PIT' : c === null ? '–' : call ? `BOX ${c}%` : `${c}%`;
-    plate.classList.toggle('call', call);
+    plate.textContent = inPit ? 'IN PIT' : c === null ? '–' : `${level === 'call' ? 'BOX ' : level === 'likely' ? 'LIKELY ' : ''}${c}%`;
+    for (const name of ['call', 'likely']) plate.classList.toggle(name, level === name);
     this.q('.board').setAttribute('aria-label', `${d.name}, ${i < 0 ? 'out of the race' : `position ${d.pos[i]}`}, ${left} laps left${c === null ? '' : `, ${c}% pit chance`}`);
 
     for (const s of ['.n-rejoin', '.n-next', '.n-for', '.n-against']) set(s, '');
@@ -252,11 +255,9 @@ class RaceReplay extends HTMLElement {
     set('.n-main', `${d.name}: ${c}% chance of a stop in the next ${ahead} laps.`);
     const drop = d.drop[i];
     if (drop !== null && d.pos[i] !== null && left > 0) {
-      const safety = this.race.sc.includes(this.lap) || this.race.vsc.includes(this.lap);
       const near = d.behind[i];
-      const traffic = near && near[1] < 10 ? `, ${near[1].toFixed(1)} s behind ${this.race.drivers[near[0]].code}` : '';
-      // Under a safety car a stop costs far less than the 22 s this assumes.
-      if (!safety) set('.n-rejoin', drop === 0 ? 'A stop now would cost no places.' : `A stop now would mean rejoining around P${d.pos[i]! + drop}${traffic}.`);
+      const traffic = near ? `, ${near[1].toFixed(1)} s behind ${this.race.drivers[near[0]].code}` : '';
+      set('.n-rejoin', drop === 0 ? 'A stop now would cost no places.' : `A stop now would mean rejoining around P${d.pos[i]! + drop}${traffic}.`);
     }
     const next = this.q('.n-next');
     next.hidden = c < 10 || !d.mix[i];
@@ -311,15 +312,14 @@ class RaceReplay extends HTMLElement {
     });
     flush();
     svg.querySelector('.past')!.replaceChildren(...parts);
-    const y = H - this.alertAt;
     const mark = shape('line', { class: 'now', x1: 0, x2: 0, y1: 0, y2: H, style: `stroke:var(--call-ink);stroke-width:1;transition:transform var(--beat) linear;transform:translateX(${this.lap - 0.5}px);opacity:${this.future ? 1 : 0}`, ...thin });
     svg.querySelector('.whole')!.replaceChildren(
       shape('rect', { x: 0, y: 0, width: laps, height: H, fill: 'transparent' }),
-      shape('line', { x1: 0, x2: laps, y1: y, y2: y, style: 'stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4', ...thin }),
+      ...[this.likelyAt, this.boxAt].map((c) => shape('line', { x1: 0, x2: laps, y1: H - c, y2: H - c, style: 'stroke:var(--muted);stroke-width:1;stroke-dasharray:4 4', ...thin })),
       shape('line', { x1: 0, x2: laps, y1: H, y2: H, style: 'stroke:var(--rule);stroke-width:1', ...thin }),
       mark,
     );
-    this.q('.curve figcaption').textContent = `${d.name}'s pit chance so far. Vertical lines are real stops, the dashed line is the ${this.alertAt}% alert level.`;
+    this.q('.curve figcaption').textContent = `${d.name}'s pit chance so far. Vertical lines are real stops, the dashed lines are ${this.likelyAt}% (stop likely) and ${this.boxAt}% (box).`;
   }
 }
 

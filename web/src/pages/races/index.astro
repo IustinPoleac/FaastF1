@@ -7,7 +7,7 @@ const years = [...new Set(races.map((r) => r.year))].sort((a, b) => b - a);
 <Base title="All races" description={`${races.length} Formula 1 races to replay, with the share of pit stops the model saw coming in each.`}>
   <div class="wrap page">
     <h1>Races</h1>
-    <p class="lead">Pick a race to replay it and see where the overtakes happened. Stops flagged are the ones that got an alert in the {model.window} laps before they happened.</p>
+    <p class="lead">Pick a race to replay it and see where the overtakes happened. Stops flagged are the ones the model called likely in the {model.window} laps before they happened.</p>
     <nav class="years" aria-label="Seasons">{years.map((y) => <a href={`#y${y}`}>{y}</a>)}</nav>
     {years.map((y) => {
       const s = model.seasons.find((m) => m.year === y);

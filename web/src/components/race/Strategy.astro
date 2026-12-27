@@ -2,8 +2,8 @@
 import { count, url } from '../../lib/format';
 import type { Race, RaceDetail, RaceSummary, Stint } from '../../lib/types';
 import TyreSet from './TyreSet.astro';
-interface Props { race: Race; detail: RaceDetail; others: RaceSummary[]; window: number; alert: number }
-const { race, detail, others, window: ahead, alert } = Astro.props;
+interface Props { race: Race; detail: RaceDetail; others: RaceSummary[]; likely: number; box: number; window: number }
+const { race, detail, others, window: ahead, likely, box } = Astro.props;
 
 const names = new Map(race.drivers.map((d) => [d.code, d.name]));
 const plans = new Map<string, { plan: Stint[]; cars: typeof race.drivers }>();
@@ -24,12 +24,12 @@ const worked = battles.filter((b) => b.worked).length;
   {race.scored && <figure>
     <figcaption>
       <h3>Pit chance on every lap</h3>
-      <p>Chance of a stop in the next {ahead} laps. A good call reaches the alert colour <i class="c5 mark"></i> just before a stop <i class="stop mark"></i>. Select a row to follow that driver on the whole page.</p>
+      <p>Chance of a stop in the next {ahead} laps. A good call reaches the strongest colour <i class="c5 mark"></i> just before a stop <i class="stop mark"></i>. Select a row to follow that driver on the whole page.</p>
     </figcaption>
     <div class="panel">
       <div data-chart="chance" style={`--rows:${race.drivers.length}`}></div>
       <ul class="key" aria-label="Colours">
-        <li><i class="c1"></i>Under 5%</li><li><i class="c2"></i>5 to 9%</li><li><i class="c3"></i>10 to 14%</li><li><i class="c4"></i>15 to {alert - 1}%</li><li><i class="c5"></i>{alert}% or more, an alert</li><li><i class="stop"></i>Stop</li>
+        <li><i class="c1"></i>Under 5%</li><li><i class="c2"></i>5 to 9%</li><li><i class="c3"></i>10 to {likely - 1}%</li><li><i class="c4"></i>{likely} to {box - 1}%, stop likely</li><li><i class="c5"></i>{box}% or more, box</li><li><i class="stop"></i>Stop</li>
       </ul>
     </div>
   </figure>}

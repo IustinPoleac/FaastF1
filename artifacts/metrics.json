@@ -65,6 +65,11 @@
         "laps": 273
       }
     ],
+    "box": {
+      "alerts": 604,
+      "precision": 0.5215231788079471,
+      "stops_flagged": 174
+    },
     "coverage_stop": 0.9207764952780693,
     "coverage_no_stop": 0.8885867060016595,
     "compound_accuracy": 0.6313025210084033,
@@ -121,6 +126,11 @@
         "laps": 32
       }
     ],
+    "box": {
+      "alerts": 55,
+      "precision": 0.8181818181818182,
+      "stops_flagged": 31
+    },
     "coverage_stop": 0.9224598930481284,
     "coverage_no_stop": 0.9266763145200193
   }

@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from src.data.fetcher import DRY_COMPOUNDS, PIT_LOSS_S
+from src.data.pit_times import cost_per_lap
 from src.models.degradation_kalman import _FUEL_SEC_PER_LAP
 
 BATTLE_GAP_S = 3.0      # "right behind" when the first of the two stops
@@ -104,18 +105,18 @@ def stop_battles(laps: pd.DataFrame) -> list[dict]:
     return sorted(found, key=lambda b: (min(b["chaserLap"], b["targetLap"]), b["place"]))
 
 
-def rejoin_behind(laps: pd.DataFrame) -> pd.DataFrame:
-    """For a stop at the end of each lap: the car you would come out behind, and by how much."""
-    out = pd.DataFrame({"RejoinBehind": None, "RejoinGap": np.nan}, index=laps.index)
+def rejoin_behind(laps: pd.DataFrame, pit_time: float = PIT_LOSS_S) -> pd.DataFrame:
+    """For a stop at the end of each lap: places lost, the car you would come out behind, and by how much."""
+    out = pd.DataFrame({"RejoinPlaces": np.nan, "RejoinBehind": None, "RejoinGap": np.nan}, index=laps.index)
+    cost = pd.Series(cost_per_lap(laps, pit_time), index=laps.index)
     for _, lap in laps.dropna(subset=["TimeSeconds"]).groupby("LapNumber"):
         lap = lap.sort_values("TimeSeconds")
-        clock, codes = lap["TimeSeconds"].to_numpy(), lap["Driver"].to_numpy()
-        slot = np.searchsorted(clock, clock + PIT_LOSS_S, side="right") - 1
+        clock, codes, lost = lap["TimeSeconds"].to_numpy(), lap["Driver"].to_numpy(), cost[lap.index].to_numpy()
+        slot = np.searchsorted(clock, clock + lost, side="right") - 1
         for i, s in enumerate(slot):
-            if s > i:
-                out.loc[lap.index[i], "RejoinBehind"] = codes[s]
-                out.loc[lap.index[i], "RejoinGap"] = clock[i] + PIT_LOSS_S - clock[s]
-            elif i > 0:  # nobody inside the window: still behind the car already ahead
-                out.loc[lap.index[i], "RejoinBehind"] = codes[i - 1]
-                out.loc[lap.index[i], "RejoinGap"] = clock[i] + PIT_LOSS_S - clock[i - 1]
+            out.loc[lap.index[i], "RejoinPlaces"] = s - i
+            front = s if s > i else i - 1  # nobody inside the window: still behind the car already ahead
+            if front >= 0:
+                out.loc[lap.index[i], "RejoinBehind"] = codes[front]
+                out.loc[lap.index[i], "RejoinGap"] = clock[i] + lost[i] - clock[front]
     return out

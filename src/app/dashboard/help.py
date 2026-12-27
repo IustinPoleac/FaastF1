@@ -93,7 +93,8 @@ GLOSSARY: dict[str, str] = {
     "Pit probability": (
         "The XGBoost model's estimate of how likely this driver is to make a pit stop "
         "within the next 3 laps. 0% means very unlikely, 100% means almost certain. "
-        "The pit alert fires above 25%, which is about three times the normal risk."
+        "From 25% a stop is called likely: that is about three times the normal risk. "
+        "From 50% the call is box: a stop is then more likely than not."
     ),
     "XGBoost": (
         "A machine-learning algorithm that learns patterns from thousands of historical "
