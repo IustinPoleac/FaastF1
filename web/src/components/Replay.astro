@@ -22,7 +22,10 @@ const whole = (v: number) => Math.round(v * 100);
         <span>Pos</span><span>Driver</span><span class="gap">Gap ahead</span><span>Tyre age</span><span class="track">Laps driven</span><span class="chance">Pit chance</span>
       </div>
       <ol class="rows"><li class="loading">Loading the race. If nothing appears, reload the page.</li></ol>
-      <label class="spoiler"><input type="checkbox" disabled /> Show what happened later</label>
+      <div class="under">
+        <label class="spoiler"><input type="checkbox" disabled /> Show what happened later</label>
+        <button class="share" type="button" data-page={url(`races/${race.slug}/`)} disabled>Copy link to this lap</button>
+      </div>
     </div>
 
     <aside class="side" aria-live="off">
@@ -104,7 +107,10 @@ const whole = (v: number) => Math.round(v * 100);
   race-replay .rows .chance.likely { background: var(--likely); }
   race-replay .rows .chance.call { background: var(--call); color: #fff; }
   race-replay .rows .chance.quiet { color: var(--muted); font: 400 0.9375rem/1 var(--body); }
+  race-replay .under { display: flex; flex-wrap: wrap; justify-content: space-between; }
   race-replay .spoiler { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding-inline: 0.9rem; cursor: pointer; }
+  race-replay .share { min-height: 2.75rem; padding: 0 0.9rem; border: 0; background: none; color: inherit; font: 600 1.0625rem/1 var(--body); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; cursor: pointer; }
+  race-replay .share:hover { color: var(--call-ink); }
   race-replay .spoiler input { width: 1.15rem; height: 1.15rem; accent-color: var(--ink); }
 
   /* The board a crew holds over the pit wall: black, railed, slot-in plates. */

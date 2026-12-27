@@ -72,7 +72,7 @@
 :root[data-theme='dark'] { --moon: hidden; --sun: visible; --track: 0.375rem; }
 :root[data-theme='light'] { color-scheme: light; }
 :root[data-theme='dark'] { color-scheme: dark; }
-[hidden] { display: none !important; }
+[hidden]:not([hidden='until-found']) { display: none !important; }
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: calc(var(--bar) - 1rem); }
 body {
   margin: 0;
@@ -175,11 +175,11 @@ select {
   border: 1px solid var(--board-rail); background: var(--board); color: #fff; font-size: 0.9375rem; font-weight: 600; line-height: 1.35;
 }
 
-[data-chart] { min-height: calc(var(--rows, 0) * 1.375rem); }
+[data-chart] { min-height: calc(var(--rows, 0) * 1.5rem); }
 :is(race-lab[data-ready], season-points) [data-chart] { clip-path: inset(-3rem -1rem -3rem -1rem); transition: clip-path var(--slow) var(--ease); }
 :is(race-lab[data-ready], season-points) [data-chart]:not([data-seen]) { clip-path: inset(-3rem 100% -3rem -1rem); }
 .heat-row {
-  display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); align-items: center; width: 100%; height: 1.375rem;
+  display: grid; grid-template-columns: 2.75rem minmax(0, 1fr); align-items: center; width: 100%; height: 1.5rem;
   padding: 0; border: 0; border-radius: 0; background: none; color: inherit; text-align: left;
 }
 button.heat-row { cursor: pointer; }
@@ -189,7 +189,7 @@ button.heat-row[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--ink); p
 .heat svg { display: block; width: 100%; height: calc(100% - 2px); }
 .stop { fill: var(--ink); background: var(--ink); }
 .mark:is(.stop, .c5) { display: inline-block; width: 0.8rem; height: 0.8rem; vertical-align: -0.05em; }
-.heat .neutral { height: 0.9rem; }
+.heat .neutral { height: 1rem; }
 .heat .neutral .heat-code { font-size: 0.875rem; }
 .heat-axis { height: 1.75rem; color: var(--muted); font-size: 0.9375rem; }
 .heat-axis .heat-code { font: inherit; }
@@ -239,6 +239,30 @@ site-bar { view-transition-name: bar; }
 :root[data-go='theme']::view-transition-old(*) { animation: leave 300ms both; }
 :root[data-go='theme']::view-transition-new(*) { animation: arrive-still 300ms both; }
 @keyframes arrive-still { from { opacity: 0; } }
+
+/* On paper: always the light theme, every part of the page, and nothing to click. */
+@media print {
+  @page { margin: 14mm; }
+  :root, :root[data-theme] { color-scheme: light; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  body { background: none; font-size: 10.5pt; }
+  .wrap { width: 100%; }
+  site-bar, race-bar, footer, .onward, .then, .years, .under, .controls, .track-tools, .track-stage, .curve, .tip, .button { display: none !important; }
+  .parts section, .parts section[hidden='until-found'] { content-visibility: visible; display: block; padding-top: var(--s3); }
+  .parts section > * + * { margin-top: var(--s2) !important; }
+  .parts section h2 { font-size: 26pt; }
+  #overtakes:not(:has(race-track[data-ready])), race-replay .side { display: none !important; }
+  race-replay .stage { display: block !important; }
+  details::details-content { content-visibility: visible; height: auto; }
+  [data-chart] { clip-path: none !important; }
+  .plot, [data-chart='positions'] { min-height: 0 !important; }
+  .plot svg { height: auto; }
+  .plot text { font-size: 22px !important; }
+  .table-scroll { overflow: visible; }
+  th, td { padding: 0.3rem 0.45rem; font-size: 8.5pt; }
+  .long { min-width: 0 !important; }
+  h2, h3, figcaption { break-after: avoid; }
+  tr, figure, .facts div { break-inside: avoid; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }

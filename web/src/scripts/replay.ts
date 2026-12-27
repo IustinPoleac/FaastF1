@@ -33,15 +33,17 @@ class RaceReplay extends HTMLElement {
   private level(c: number | null) { return c === null ? '' : c >= this.boxAt ? 'call' : c >= this.likelyAt ? 'likely' : ''; }
 
   async connectedCallback() {
-    this.lap = Number(this.dataset.lap) || 1;
+    // A link can point at a lap and a driver: ?lap=21&driver=VER
+    const asked = new URLSearchParams(location.search);
+    this.lap = Number(asked.get('lap')) || Number(this.dataset.lap) || 1;
     try {
       this.race = await load<Race>(this.dataset.src!);
     } catch {
       this.q('.loading').textContent = 'The race data did not load. Check your connection and reload the page.';
       return;
     }
-    this.pick = this.race.drivers.some((d) => d.code === this.dataset.driver)
-      ? this.dataset.driver! : this.race.drivers[0].code;
+    this.lap = Math.min(Math.max(Math.round(this.lap), 1), this.race.laps);
+    this.pick = ([asked.get('driver')?.toUpperCase(), this.dataset.driver].find((c) => this.race.drivers.some((d) => d.code === c))) ?? this.race.drivers[0].code;
     this.setup();
     this.stopWatching = onPick((code) => {
       if (this.rows.has(code)) { this.pick = code; this.draw(); }
@@ -50,13 +52,27 @@ class RaceReplay extends HTMLElement {
     this.draw();
   }
 
-  disconnectedCallback() { this.pause(); this.stopWatching?.(); }
+  disconnectedCallback() { this.pause(); this.stopWatching?.(); document.removeEventListener('part', this.rest); }
+
+  /** Another part of the page came on screen: nobody is watching any more. */
+  private rest = () => { if (this.playing && this.closest('[hidden]')) this.pause(); };
+
+  private async share(button: HTMLButtonElement) {
+    const link = new URL(button.dataset.page!, location.href);
+    link.search = String(new URLSearchParams({ lap: String(this.lap), driver: this.pick }));
+    const label = button.textContent;
+    try { await navigator.clipboard.writeText(link.href); button.textContent = 'Link copied'; } catch { prompt('Copy this link', link.href); }
+    setTimeout(() => { button.textContent = label; }, 2000);
+  }
 
   private setup() {
     const slider = this.q<HTMLInputElement>('input[type=range]');
     const play = this.q<HTMLButtonElement>('.play');
     const spoiler = this.q<HTMLInputElement>('.spoiler input');
-    for (const el of [slider, play, spoiler]) el.disabled = false;
+    const share = this.q<HTMLButtonElement>('.share');
+    for (const el of [slider, play, spoiler, share]) el.disabled = false;
+    share.addEventListener('click', () => void this.share(share));
+    document.addEventListener('part', this.rest);
     slider.addEventListener('input', () => { const lap = Math.round(Number(slider.value)); this.pause(); this.go(lap); });
     play.addEventListener('click', () => (this.playing ? this.pause() : this.play()));
     spoiler.addEventListener('change', () => { this.future = spoiler.checked; this.toggleAttribute('data-future', this.future); this.draw(); });

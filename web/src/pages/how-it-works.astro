@@ -3,6 +3,7 @@ import Base from '../layouts/Base.astro';
 import Reliability from '../components/Reliability.astro';
 import { model, races, testSeason as t } from '../lib/data';
 import { percent, url } from '../lib/format';
+import { SITE } from '../lib/site';
 const find = (slug: string) => races.find((r) => r.slug === slug);
 const qatar = find('2025-qatar'), monaco = find('2025-monaco');
 const s25 = model.seasons.find((s) => s.year === 2025);
@@ -66,6 +67,9 @@ const most = Math.max(...model.reasons.map(([, v]) => v));
     </div>
 
     <div class="prose">
+      <h2>Why this kind of model</h2>
+      <p>Six methods got the same laps and were allowed the same number of warnings on the 2026 season. Decision trees that correct each other did best: 40% of their warnings were right. A plain formula reached 36%. A neural network that reads the last ten laps as a sequence reached 34%, so it was removed. {SITE.repo && <a href={`${SITE.repo}/blob/main/experiments/results.md`}>The full comparison</a>}</p>
+
       <h2>Where it fails</h2>
       <p><strong>One-off rules.</strong> In 2025, each set of tyres in Qatar was limited to 25 laps, and Monaco required two stops. The model knew neither. It flagged {qatar?.flagged} of {qatar?.scoredStops} stops in <a href={url('races/2025-qatar/')}>Qatar</a> and {monaco?.flagged} of {monaco?.scoredStops} in <a href={url('races/2025-monaco/')}>Monaco</a>.</p>
       <p><strong>Overconfidence.</strong> Above about 30% the figures run a little high, as the chart shows. Read them as "more likely than usual", not as exact odds.</p>

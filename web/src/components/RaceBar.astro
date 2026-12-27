@@ -44,4 +44,13 @@ const { name, path, parts, drivers } = Astro.props;
     race-bar[data-docked] .docked { padding-right: 0.75rem; }
     race-bar nav { gap: 1.1rem; }
   }
+  /* On a phone the parts need the full width. The driver sits above them and scrolls away. */
+  @media (max-width: 47.99rem) {
+    race-bar { top: -3.75rem; flex-wrap: wrap; height: 7rem; }
+    race-bar .docked { display: none; }
+    race-bar label { order: -1; width: 100%; height: 3.75rem; margin: 0; padding: 0; }
+    race-bar label span { position: static; width: auto; height: auto; clip-path: none; }
+    race-bar select { flex: 1; max-width: none; padding-inline: 0.75rem; }
+    race-bar nav { flex: 1 0 100%; height: 3.25rem; gap: 1.4rem; }
+  }
 </style>

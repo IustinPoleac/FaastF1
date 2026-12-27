@@ -2,17 +2,24 @@ import { getPick, onPick, setPick } from './dom';
 
 const root = document.documentElement;
 
-/** The race's own bar: docks at the top, marks the section on screen, and drives the line round the track. */
+/** The race's own bar: docks at the top, shows one part of the page at a time, and drives the line round the track. */
 class RaceBar extends HTMLElement {
   private undo: (() => void)[] = [];
   private links: HTMLAnchorElement[] = [];
   private parts: HTMLElement[] = [];
-  private now = -1;
   private frame = 0;
 
   connectedCallback() {
     this.links = [...this.querySelectorAll<HTMLAnchorElement>('nav a')];
     this.parts = this.links.map((a) => document.getElementById(a.hash.slice(1))!);
+    this.links.forEach((a, i) => a.addEventListener('click', (e) => { e.preventDefault(); this.open(i); }));
+    const then = document.querySelector<HTMLAnchorElement>('.then a')!;
+    then.addEventListener('click', (e) => { e.preventDefault(); this.open(this.links.findIndex((a) => a.hash === then.hash)); });
+    // Back and forward, a link from elsewhere, and text the browser found in a hidden part.
+    const follow = () => this.show(Math.max(0, this.links.findIndex((a) => a.hash === location.hash)));
+    const found = (e: Event) => this.show(this.parts.findIndex((p) => p.contains(e.target as Node)));
+    addEventListener('popstate', follow);
+    document.addEventListener('beforematch', found);
     const select = this.querySelector('select')!;
     select.addEventListener('change', () => setPick(select.value));
     if (getPick()) select.value = getPick();
@@ -23,8 +30,9 @@ class RaceBar extends HTMLElement {
     size.observe(document.body);
     this.undo.push(
       onPick((code) => { select.value = code; }),
-      () => { removeEventListener('scroll', later); removeEventListener('resize', later); size.disconnect(); cancelAnimationFrame(this.frame); root.style.removeProperty('--lap'); delete root.dataset.rolling; },
+      () => { removeEventListener('popstate', follow); document.removeEventListener('beforematch', found); removeEventListener('scroll', later); removeEventListener('resize', later); size.disconnect(); cancelAnimationFrame(this.frame); root.style.removeProperty('--lap'); delete root.dataset.rolling; },
     );
+    follow();
     this.read();
   }
 
@@ -44,20 +52,38 @@ class RaceBar extends HTMLElement {
       car.setAttribute('cx', p.x.toFixed(1));
       car.setAttribute('cy', p.y.toFixed(1));
     }
-    const edge = innerHeight * 0.4;
-    const at = lap === 1 ? this.parts.length - 1 : this.parts.findLastIndex((p) => p.getBoundingClientRect().top <= edge);
-    this.mark(at);
+    this.mark();
   }
 
-  private mark(at: number) {
-    const link = this.links[at], line = this.querySelector<HTMLElement>('.slide')!;
-    line.style.setProperty('--w', String(link ? link.offsetWidth : 0));
-    line.style.setProperty('--x', `${link ? link.offsetLeft : 0}px`);
-    if (at === this.now) return;
-    this.now = at;
+  /** A part the reader asked for. The address remembers it. */
+  private open(at: number) {
+    const { hash } = this.links[at];
+    if (hash !== location.hash) history.pushState(null, '', hash);
+    this.show(at);
+    // Far down in the last part: back up to where this one starts, just under the bar.
+    const nav = this.links[at].parentElement!;
+    const top = document.querySelector('.parts')!.getBoundingClientRect().top + scrollY - nav.offsetHeight - 24;
+    if (scrollY > top) scrollTo({ top, behavior: 'instant' });
+    this.parts[at].tabIndex = -1;
+    this.parts[at].focus({ preventScroll: true });
+  }
+
+  private show(at: number) {
+    // 'until-found' keeps the text searchable; browsers that do not know it simply hide the part.
+    this.parts.forEach((p, i) => { if (i === at) p.hidden = false; else if (!p.hidden) Object.assign(p, { hidden: 'until-found' }); });
     this.links.forEach((a, i) => { if (i === at) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
-    const nav = link?.parentElement;
-    if (nav && nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: link.offsetLeft - nav.clientWidth / 3, behavior: 'smooth' });
+    const next = this.links[at + 1], then = document.querySelector<HTMLElement>('.then')!, nav = this.links[at].parentElement!;
+    then.hidden = !next;
+    if (next) { then.firstElementChild!.textContent = `Next: ${next.textContent!.toLowerCase()}`; (then.firstElementChild as HTMLAnchorElement).hash = next.hash; }
+    if (nav.scrollWidth > nav.clientWidth) nav.scrollTo({ left: this.links[at].offsetLeft - nav.clientWidth / 3, behavior: 'smooth' });
+    this.mark();
+    document.dispatchEvent(new Event('part'));
+  }
+
+  private mark() {
+    const link = this.querySelector<HTMLElement>('nav [aria-current]')!, line = this.querySelector<HTMLElement>('.slide')!;
+    line.style.setProperty('--w', String(link.offsetWidth));
+    line.style.setProperty('--x', `${link.offsetLeft}px`);
   }
 }
 customElements.define('race-bar', RaceBar);

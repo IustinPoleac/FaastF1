@@ -94,3 +94,15 @@ class SiteBar extends HTMLElement {
   }
 }
 customElements.define('site-bar', SiteBar);
+
+/** A table wider than the screen scrolls, and so does a long list. Then, and only then, the arrow keys must reach it too. */
+const measure = () => {
+  for (const box of document.querySelectorAll('.table-scroll, .passes')) {
+    const scrolls = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1;
+    for (const [k, v] of Object.entries({ tabindex: '0', ...(box.matches('ol') ? {} : { role: 'region' }), 'aria-label': box.querySelector('caption')?.textContent?.trim() || (box.matches('ol') ? 'Passes' : 'Table') })) {
+      if (scrolls) box.setAttribute(k, v); else box.removeAttribute(k);
+    }
+  }
+};
+const size = new ResizeObserver(measure);
+for (const box of document.querySelectorAll('.table-scroll, .passes')) size.observe(box);
