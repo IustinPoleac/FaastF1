@@ -16,7 +16,6 @@ These labels can be used as:
   3. A separate multi-label classification task
 """
 
-import numpy as np
 import pandas as pd
 
 from src.config import DEG_CLIFF_MULT, OVERCUT_GAP_JUMP_S, PRESSURE_GAP_S, UNDERCUT_GAP_S

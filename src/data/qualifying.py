@@ -237,7 +237,8 @@ def extract_sprint_laps(year: int, event_name: str) -> pd.DataFrame:
     Returns the enriched sprint laps DataFrame with KF columns, or empty
     DataFrame if the weekend has no sprint.
     """
-    from src.data.fetcher import init_cache, build_race_laps, load_session as _load
+    from src.data.fetcher import build_race_laps, init_cache
+    from src.data.fetcher import load_session as _load
     from src.models.degradation_kalman import fit_kalman_per_stint
     from src.utils.helpers import ensure_lap_time_seconds
 
