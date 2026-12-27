@@ -1,7 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG PYTHON_VERSION=3.13.7
-FROM python:${PYTHON_VERSION}-slim AS base
+FROM python:3.13.18-slim
 
 # FastF1 and Streamlit look for a home folder; appuser has none.
 ENV HOME=/tmp
@@ -33,7 +32,7 @@ RUN adduser \
 # into this layer.
 RUN --mount=type=cache,target=/root/.cache/pip \
     --mount=type=bind,source=requirements.txt,target=requirements.txt \
-    python -m pip install -r requirements.txt
+    python -m pip install -r requirements.txt && python -m pip uninstall -y nvidia-nccl-cu12  # half a gigabyte, only for training on GPUs
 
 # Copy the source code and give the app a cache folder it may write to.
 # Without this the first race download failed on a read-only /app/data.

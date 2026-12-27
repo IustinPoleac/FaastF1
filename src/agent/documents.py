@@ -1,12 +1,7 @@
-"""
-Document library for the RAG strategist.
+"""The strategy library of the AI strategist: short passages it can quote from.
 
-Two document sources:
-  1. F1 regulations + strategy theory (hardcoded, stable knowledge)
-  2. Race summaries (generated on-demand from SessionData or warehouse)
-
-Both are chunked into short passages so ChromaDB can retrieve the most
-relevant snippet for a given query, rather than returning entire documents.
+Two sources: rules and strategy patterns, written here because they rarely change, and a summary of
+the race on screen. Passages are short so that the strategist gets the one that fits the question.
 """
 
 from __future__ import annotations
@@ -16,7 +11,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import pandas as pd
-    from src.app.dashboard.session import SessionData
+
 
 
 @dataclass
@@ -139,7 +134,7 @@ REGULATIONS: list[Document] = [
 # Dynamic documents — generated from live race data
 # ---------------------------------------------------------------------------
 
-def build_race_summary(season: int, gp: str, feat_df: "pd.DataFrame") -> Document:
+def build_race_summary(season: int, gp: str, feat_df: pd.DataFrame) -> Document:
     """Generate a race summary document from the feature DataFrame."""
     if feat_df is None or feat_df.empty:
         return Document(
