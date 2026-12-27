@@ -25,10 +25,10 @@ import fastf1  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from src.config import PIT_DECISION_THRESHOLD, PIT_WINDOW, TRAIN_YEARS  # noqa: E402
-from src.data import jolpica, overtakes  # noqa: E402
+from src.config import PIT_BOX_THRESHOLD, PIT_DECISION_THRESHOLD, PIT_WINDOW, TRAIN_YEARS  # noqa: E402
+from src.data import jolpica, overtakes, pit_times  # noqa: E402
 from src.data.analysis import rejoin_behind, stop_battles, tyre_wear  # noqa: E402
-from src.data.fetcher import PIT_LOSS_S, init_cache  # noqa: E402
+from src.data.fetcher import init_cache  # noqa: E402
 from src.data.history import load_history, update_history  # noqa: E402
 from src.data.processor import get_feature_columns, modelling_rows, prepare_X_y  # noqa: E402
 from src.data.races import RaceFrames, load_race  # noqa: E402
@@ -60,6 +60,7 @@ REASONS: dict[str, list[str]] = {
     "track temperature": ["TrackTemp"],
 }
 MAX_GAP_S = 180  # seconds; anything larger is a car that sat in the garage
+NEAR_S = 10  # a car further ahead than this does not hold you up after a stop
 COMPOUND_CODE = {"SOFT": "S", "MEDIUM": "M", "HARD": "H", "INTERMEDIATE": "I", "WET": "W"}
 
 
@@ -95,7 +96,7 @@ def export_race(race: RaceFrames, model: StrategyModel | None, meta: dict, weeke
         shap = get_shap_values(model.pit, X)
     grouped = np.column_stack([shap[:, [cols.index(c) for c in group]].sum(axis=1) for group in REASONS.values()])
 
-    raw = race.all_laps.join(rejoin_behind(race.all_laps))
+    raw = race.all_laps.join(rejoin_behind(race.all_laps, meta["pitTime"]))
     raw = raw.merge(race.kf[["Driver", "LapNumber", "KF_DegRate"]], on=["Driver", "LapNumber"], how="left")
     raw = laps[["Driver", "LapNumber"]].merge(raw, on=["Driver", "LapNumber"], how="left")
     start = raw["LapStartTimeSeconds"].min()
@@ -137,8 +138,8 @@ def export_race(race: RaceFrames, model: StrategyModel | None, meta: dict, weeke
             "age": d["TyreAge"].astype(int).tolist(),
             "chance": [_num(p * 100) if use else None for p, use in zip(chance[idx], ok)],
             "mix": [[_num(v * 100) for v in m] if use and not meta["wet"] else None for m, use in zip(mix[idx], ok)],
-            "drop": [_num(v) for v in d["PositionsLostIfPit"]],
-            "behind": [[place[c], _num(g, 1)] if isinstance(c, str) and g < PIT_LOSS_S else None
+            "drop": [_num(v) for v in more["RejoinPlaces"]],
+            "behind": [[place[c], _num(g, 1)] if isinstance(c, str) and g < NEAR_S else None
                        for c, g in zip(more["RejoinBehind"], more["RejoinGap"])],
             "why": why,
             "stops": d.loc[d["PitStop"] == 1, "LapNumber"].astype(int).tolist(),
@@ -153,10 +154,11 @@ def export_race(race: RaceFrames, model: StrategyModel | None, meta: dict, weeke
         })
 
     flags = race.all_laps.groupby("LapNumber")[["SafetyCar", "VSC"]].max()
-    flagged = stops = None
+    flagged = stops = boxed = None
     if meta["scored"]:
         rows = modelling_rows(laps)
         flagged, stops = stop_recall(rows, chance[rows.index], PIT_DECISION_THRESHOLD)
+        boxed, _ = stop_recall(rows, chance[rows.index], PIT_BOX_THRESHOLD)
     finished = [d for d in drivers if d["classified"].isdigit()]
     temps = race.all_laps["TrackTemp"].dropna().astype(float)
     best = race.pace_laps.dropna(subset=["LapTimeSeconds"]).nsmallest(1, "LapTimeSeconds")
@@ -169,6 +171,7 @@ def export_race(race: RaceFrames, model: StrategyModel | None, meta: dict, weeke
         "perCar": round(float(np.mean([len(d["stops"]) for d in finished])), 1) if finished else None,
         "neutral": int((flags.max(axis=1) == 1).sum()),
         "flagged": flagged,
+        "boxed": boxed,
         "scoredStops": stops,
     }
     full = {
@@ -286,6 +289,8 @@ def main() -> None:
                 "date": event.EventDate.strftime("%Y-%m-%d"), "wet": bool(race.all_laps["WetRace"].iloc[0]),
                 "tyreData": bool(race.all_laps["TyreDataOk"].iloc[0]),
             }
+            pit_times.remember(year, event.EventName, meta["circuit"], race.all_laps)
+            meta["pitTime"] = pit_times.typical(year, event.EventName)
             # Without tyre data there is nothing to go on, and before the first season nothing to learn from.
             meta["scored"] = meta["tyreData"] and year > FIRST_YEAR
             model = fit_pair(history[history["Date"] < event.EventDate]) if meta["scored"] else None
@@ -326,7 +331,7 @@ def main() -> None:
 
     _write("races.json", sorted(index.values(), key=lambda r: r["date"], reverse=True))
     _write("model.json", {
-        "threshold": PIT_DECISION_THRESHOLD, "window": PIT_WINDOW, "pit_loss": PIT_LOSS_S, "reasons": shares,
+        "threshold": PIT_DECISION_THRESHOLD, "box": PIT_BOX_THRESHOLD, "window": PIT_WINDOW, "reasons": shares,
         "seasons": [seasons[y] for y in sorted(seasons)],
     })
     log.info("Site data written to %s", OUT)

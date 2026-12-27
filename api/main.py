@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, create_model
 # or from the repo root locally.
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.config import PIT_DECISION_THRESHOLD
+from src.config import PIT_DECISION_THRESHOLD, pit_call
 from src.data.processor import FEATURE_FILL, get_feature_columns
 from src.models.pitstop import (
     BINARY_MODEL_PATH,
@@ -116,6 +116,7 @@ LapFeatures = create_model(
 class PredictionResponse(BaseModel):
     pit_probability: float = Field(description="P(pit in next 3 laps) from binary classifier")
     will_pit: bool = Field(description=f"True if pit_probability >= {PIT_DECISION_THRESHOLD}")
+    call: str = Field(description='"box", "stop likely" or "stay out"')
     compound_class: int = Field(description="0=No pit, 1=SOFT, 2=MEDIUM, 3=HARD")
     compound_name: str
     confidence: float = Field(description="Margin between top-1 and top-2 class probabilities")
@@ -201,6 +202,7 @@ def _run_prediction(features: LapFeatures) -> PredictionResponse:
     return PredictionResponse(
         pit_probability=round(pit_prob, 4),
         will_pit=pit_prob >= PIT_DECISION_THRESHOLD,
+        call=pit_call(pit_prob),
         compound_class=compound_class,
         compound_name=COMPOUND_NAMES.get(compound_class, "Unknown"),
         confidence=round(float(binary_out["confidence"][0]), 4),

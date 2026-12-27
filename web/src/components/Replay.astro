@@ -1,12 +1,12 @@
 ---
 import { url } from '../lib/format';
-import type { RaceSummary } from '../lib/types';
+import type { ModelInfo, RaceSummary } from '../lib/types';
 
-interface Props { race: RaceSummary; lap?: number; driver?: string; threshold: number; window: number }
-const { race, lap = 1, driver = '', threshold, window: ahead } = Astro.props;
-const alert = Math.round(threshold * 100);
+interface Props { race: RaceSummary; lap?: number; driver?: string; model: ModelInfo }
+const { race, lap = 1, driver = '', model } = Astro.props;
+const whole = (v: number) => Math.round(v * 100);
 ---
-<race-replay data-src={url(`data/races/${race.slug}.json`)} data-lap={lap} data-driver={driver} data-alert={alert} data-window={ahead} data-laps={race.laps}>
+<race-replay data-src={url(`data/races/${race.slug}.json`)} data-lap={lap} data-driver={driver} data-likely={whole(model.threshold)} data-box={whole(model.box)} data-window={model.window} data-laps={race.laps}>
   <div class="controls">
     <button class="button play" type="button" disabled>Play</button>
     <label class="slider">
@@ -92,7 +92,7 @@ const alert = Math.round(threshold * 100);
   race-replay .code { font: 800 1.375rem/1 var(--tight); white-space: nowrap; }
   race-replay .gap { color: var(--muted); text-align: right; font-size: 0.9375rem; }
   race-replay .rubber { display: flex; align-items: center; gap: 0.4rem; font-size: 0.9375rem; }
-  /* Thin on dark, where alerts are red too: only a full cell means "stop coming". */
+  /* Thin on dark, where the calls are red too: only a filled cell means something. */
   race-replay .track { display: block; height: var(--track, 0.75rem); position: relative; }
   race-replay .head .track { height: auto; }
   race-replay .track svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -101,6 +101,7 @@ const alert = Math.round(threshold * 100);
   race-replay[data-future] .track .later { opacity: 0.4; }
   race-replay .chance { justify-self: stretch; text-align: right; }
   race-replay .rows .chance { align-self: stretch; display: grid; place-items: center end; padding-inline: 0.75rem; font: 800 1.25rem/1 var(--tight); transition: background-color var(--move), color var(--move); }
+  race-replay .rows .chance.likely { background: var(--likely); }
   race-replay .rows .chance.call { background: var(--call); color: #fff; }
   race-replay .rows .chance.quiet { color: var(--muted); font: 400 0.9375rem/1 var(--body); }
   race-replay .spoiler { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding-inline: 0.9rem; cursor: pointer; }
@@ -113,6 +114,7 @@ const alert = Math.round(threshold * 100);
   race-replay .b-code { font-size: clamp(5rem, 11vw, 8rem); }
   race-replay .b-two { display: flex; justify-content: space-between; font-size: 4rem; }
   race-replay .b-call { font-size: 4rem; white-space: nowrap; transition: background-color var(--move); }
+  race-replay .b-call.likely { background: var(--likely-board); }
   race-replay .b-call.call { background: var(--call); }
   race-replay .notes { padding-top: var(--s2); display: grid; gap: 0.6rem; }
   race-replay .n-main { font-weight: 700; }

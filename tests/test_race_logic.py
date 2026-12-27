@@ -141,3 +141,21 @@ def test_conformal_sets_cover_both_classes():
     hit = np.array([t in s for t, s in zip(y[4000:], sets)])
     assert hit[y[4000:] == 1].mean() > 0.85
     assert hit[y[4000:] == 0].mean() > 0.85
+
+
+@pytest.mark.parametrize("p, call", [(0.10, "stay out"), (0.249, "stay out"), (0.25, "stop likely"), (0.499, "stop likely"), (0.5, "box"), (0.9, "box")])
+def test_two_calls(p, call):
+    from src.config import pit_call
+
+    assert pit_call(p) == call
+
+
+def test_box_calls_are_scored_apart():
+    from src.models.pitstop import score_laps
+
+    # One car stops on lap 6. Laps 3 to 5 are right to call, laps 1 and 2 are too early.
+    laps = pd.DataFrame({"Year": 2026, "EventName": "Test", "Driver": "AAA", "Stint": 1.0, "LapNumber": range(1, 7),
+                         "LapsUntilPit": [5, 4, 3, 2, 1, np.nan], "PitStop": [0, 0, 0, 0, 0, 1], "WillPitInN": [0, 0, 1, 1, 1, 0]})
+    result = score_laps(laps, np.array([0.3, 0.6, 0.3, 0.7, 0.8, 0.1]), 0.25)
+    assert result["precision"] == pytest.approx(3 / 5) and result["stops_flagged"] == 1
+    assert result["box"] == {"alerts": 3, "precision": pytest.approx(2 / 3), "stops_flagged": 1}

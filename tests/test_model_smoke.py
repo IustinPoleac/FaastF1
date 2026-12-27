@@ -213,6 +213,7 @@ def test_api_predict_single(api_client):
     assert resp.status_code == 200
     body = resp.json()
     assert "pit_probability" in body
+    assert body["call"] in ("box", "stop likely", "stay out")
     assert "will_pit" in body
     assert 0.0 <= body["pit_probability"] <= 1.0
 

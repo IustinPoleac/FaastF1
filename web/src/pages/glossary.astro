@@ -1,10 +1,12 @@
 ---
 import Base from '../layouts/Base.astro';
-import { model } from '../lib/data';
+import { model, races } from '../lib/data';
 import { percent } from '../lib/format';
+const cost = races.filter((r) => r.year === races[0].year).map((r) => Math.round(r.pitTime)).sort((a, b) => a - b);
 const terms: [string, string][] = [
-  ['Pit stop', `A stop in the pit lane to change all four tyres. The change takes two to three seconds, but driving through the pit lane makes the whole stop cost about ${model.pit_loss} seconds.`],
-  ['Pit chance', `The model's estimate that a car will stop within the next ${model.window} laps. From ${percent(model.threshold)} the site shows an alert.`],
+  ['Pit stop', `A stop in the pit lane to change all four tyres. The change takes two to three seconds, but driving through the pit lane makes the whole stop cost ${cost[0]} to ${cost.at(-1)} seconds, depending on the circuit. Behind a safety car it costs less.`],
+  ['Pit chance', `The model's estimate that a car will stop within the next ${model.window} laps.`],
+  ['Box', `What a team says on the radio to call its driver in. The site says it from a pit chance of ${percent(model.box)}. From ${percent(model.threshold)} it only calls a stop likely.`],
   ['Compound', 'The rubber mix. Soft (red) is the fastest and wears out first, hard (white) is the slowest and lasts longest, medium (yellow) sits between. Intermediate (green) and wet (blue) are for rain.'],
   ['Two-compound rule', 'In a dry race every driver must use at least two different dry compounds, so everyone has to stop at least once.'],
   ['Stint', 'The laps between two stops. A race with one stop has two stints.'],

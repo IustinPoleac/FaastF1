@@ -13,17 +13,21 @@ Predicts pit stops in Formula 1 races and shows the prediction lap by lap.
 
 ## How good is it?
 
-On the site, every race is predicted by a model trained only on the races before it. An alert means 25% or more.
+On the site, every race is predicted by a model trained only on the races before it. There are two calls:
+"stop likely" from 25% and "box" from 50%.
 
 | 2026 | Dry, 21 races | Wet, 2 races |
 | --- | --- | --- |
-| Stops with an alert in the three laps before | 381 of 642 (59%) | 68 of 128 (53%) |
-| Alerts followed by a stop within three laps | 38% | 61% |
+| Stops called at least likely in the three laps before | 381 of 642 (59%) | 68 of 128 (53%) |
+| Those calls followed by a stop within three laps | 38% | 61% |
+| Stops with a box call in the three laps before | 179 of 642 (28%) | 29 of 128 (23%) |
+| Box calls followed by a stop within three laps | 54% | 85% |
 | The same for an average lap | 8% | 15% |
 | ROC AUC | 0.84 | 0.84 |
 
 The saved models in `artifacts/`, trained on 2021 to 2025 only, do almost as well on 2026 (390 of 642 stops, 38%
-right). `artifacts/metrics.json` has all their numbers. The alert level was chosen on 2023 to 2025.
+right). `artifacts/metrics.json` has all their numbers. The 25% level was chosen on 2023 to 2025. The 50% level was
+added after the 2026 results were known, so 2027 is its first real test.
 
 The model learns what teams usually do, not what would have been fastest. It fails under one-off rules
 (Monaco and Qatar 2025). In the rain it predicts stops but not the tyre: there it guessed worse than always picking
@@ -102,6 +106,7 @@ src/data/season.py      standings and teammate battles
 src/data/processor.py   features (only what was known on that lap)
 src/data/field.py       features about the other cars, replayed on the race clock
 src/data/history.py     training data, one file per race in training/
+src/data/pit_times.py   seconds lost by a stop at each circuit, for the rejoin position
 src/data/cache.py       versioned race cache; bump SCHEMA_VERSION when columns change
 src/data/races.py       one race with everything derived from it
 src/models/pitstop.py   training, testing, prediction sets, explanations

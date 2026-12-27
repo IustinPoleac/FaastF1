@@ -25,7 +25,8 @@ const most = Math.max(...model.reasons.map(([, v]) => v));
 
         <h2>How it was tested</h2>
         <p>Every race on this site was predicted by a model trained only on the races before it, so the model is trained again for each race. The first season, 2021, has no predictions, because there was nothing to learn from yet.</p>
-        <p>The {percent(model.threshold)} alert level was chosen on 2023 to 2025. That makes 2026 the cleanest test, and the hardest, because the cars changed completely.{s25 && s26 && <> In dry races it flagged {percent(s26.stops_flagged / s26.stops)} of the stops, against {percent(s25.stops_flagged / s25.stops)} in 2025.</>}</p>
+        <p>There are two calls. From {percent(model.threshold)} a stop is likely, and from {percent(model.box)} the site says "box". The first finds more stops, the second is right more often.</p>
+        <p>The {percent(model.threshold)} level was chosen on 2023 to 2025. That makes 2026 the cleanest test, and the hardest, because the cars changed completely.{s25 && s26 && <> In dry races it flagged {percent(s26.stops_flagged / s26.stops)} of the stops, against {percent(s25.stops_flagged / s25.stops)} in 2025.</>} The {percent(model.box)} level simply means "more likely than not". It was added after the 2026 results were known, so 2027 will be its first real test.</p>
       </div>
       <Reliability season={t} />
     </div>
@@ -33,7 +34,7 @@ const most = Math.max(...model.reasons.map(([, v]) => v));
     <div class="table-scroll">
       <table>
         <caption class="visually-hidden">Test results by season</caption>
-        <thead><tr><th>Season</th><th class="num">Dry races</th><th class="num">Stops flagged</th><th class="num">Alerts right</th><th class="num">Within 6 laps</th><th class="num">Average lap</th><th class="num">Wet races</th><th class="num">Wet stops flagged</th><th class="num">Wet alerts right</th></tr></thead>
+        <thead><tr><th>Season</th><th class="num">Dry races</th><th class="num">Stops called likely</th><th class="num">Right</th><th class="num">Stops with "box"</th><th class="num">Right</th><th class="num">Average lap</th><th class="num">Wet races</th><th class="num">Wet stops called likely</th><th class="num">Right</th></tr></thead>
         <tbody>
           {model.seasons.map((s) => (
             <tr>
@@ -41,7 +42,8 @@ const most = Math.max(...model.reasons.map(([, v]) => v));
               <td class="num">{s.races}</td>
               <td class="num">{s.stops_flagged} of {s.stops} ({percent(s.stops_flagged / s.stops)})</td>
               <td class="num">{percent(s.precision)}</td>
-              <td class="num">{percent(s.within_6_laps)}</td>
+              <td class="num">{s.box.stops_flagged} ({percent(s.box.stops_flagged / s.stops)})</td>
+              <td class="num">{percent(s.box.precision)}</td>
               <td class="num">{percent(s.base_rate)}</td>
               <td class="num">{s.wet?.races ?? 0}</td>
               <td class="num">{s.wet ? `${s.wet.stops_flagged} of ${s.wet.stops} (${percent(s.wet.stops_flagged / s.wet.stops)})` : ''}</td>
@@ -51,7 +53,7 @@ const most = Math.max(...model.reasons.map(([, v]) => v));
         </tbody>
       </table>
     </div>
-    <p class="muted note">"Alerts right" counts the laps with an alert that were followed by a stop within {model.window} laps, and "within 6 laps" those followed a little later. "Average lap" is how often a stop follows within {model.window} laps when you pick any dry lap at random. The alert level was chosen on 2023 to 2025, so those results are slightly flattering. In 2022 the model had little to learn from.</p>
+    <p class="muted note">"Right" is the share of laps with that call that were followed by a stop within {model.window} laps. "Likely" includes the box calls. "Average lap" is how often a stop follows within {model.window} laps when you pick any dry lap at random. The {percent(model.threshold)} level was chosen on 2023 to 2025, so those results are slightly flattering. In 2022 the model had little to learn from.</p>
 
     <div class="weights">
       <div class="prose">

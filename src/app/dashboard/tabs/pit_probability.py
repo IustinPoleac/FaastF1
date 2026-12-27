@@ -7,18 +7,14 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.config import PIT_DECISION_THRESHOLD
+from src.config import PIT_BOX_THRESHOLD, PIT_DECISION_THRESHOLD
+from src.data.pit_times import cost_per_lap, typical
 from ..charts import build_pit_probability_bars, build_pit_window_heatmap, build_probability_river
 from ..components import (
     cached_figure, cached_value, empty_state, kpi_row, race_banner,
     section_card_close, section_card_open, safe_warn,)
 from ..session import SessionData
 from ..theme import COLORS
-
-
-_BASE_PIT_LOSS_S = 22.0
-_VSC_PIT_LOSS_S = 16.0
-_SC_PIT_LOSS_S = 13.0
 
 
 def _actual_pit_laps(data: SessionData, driver: str) -> list[int]:
@@ -36,7 +32,7 @@ def _empty_kpi_row(model_key: str, alpha: float) -> None:
     ])
 
 
-def _pit_exit_projection(laps: pd.DataFrame, driver: str, sim_lap: int) -> dict | None:
+def _pit_exit_projection(laps: pd.DataFrame, driver: str, sim_lap: int, pit_time: float) -> dict | None:
     """Where the driver would rejoin after stopping at the end of `sim_lap`.
 
     Compares session clocks at the finish line of that lap, so only cars still
@@ -46,11 +42,7 @@ def _pit_exit_projection(laps: pd.DataFrame, driver: str, sim_lap: int) -> dict 
     if driver not in cur["Driver"].values:
         return None
     me = cur[cur["Driver"] == driver].iloc[0]
-    pit_loss = _BASE_PIT_LOSS_S
-    if me["SafetyCar"] == 1:
-        pit_loss = _SC_PIT_LOSS_S
-    elif me["VSC"] == 1:
-        pit_loss = _VSC_PIT_LOSS_S
+    pit_loss = float(cost_per_lap(cur[cur["Driver"] == driver], pit_time)[0])
 
     exit_time = float(me["TimeSeconds"]) + pit_loss
     rivals = cur[cur["Driver"] != driver].sort_values("TimeSeconds")
@@ -75,7 +67,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
     tab_intro(
         "When should this driver pit?",
         "The model scores every lap from 0–100%: how likely is a pit stop in the next 3 laps. "
-        f"On an average lap that is about 8%, so anything above {PIT_DECISION_THRESHOLD:.0%} is flagged.",
+        f"On an average lap that is about 8%, so from {PIT_DECISION_THRESHOLD:.0%} a stop is called likely, and from {PIT_BOX_THRESHOLD:.0%} the call is box.",
         "The heatmap below shows all drivers at once — darker red = higher pit urgency. "
         "Select one driver in the sidebar for a lap-by-lap breakdown.",
     )
@@ -209,14 +201,14 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
             pit_eta_value = "–"
             window_text = "No clear window"
 
-        if last_p >= action_threshold:
-            decision_value = "PIT WINDOW"
+        if last_p >= PIT_BOX_THRESHOLD:
+            decision_value = "BOX"
             decision_tone = "accent"
-            decision_rule = f"{last_p:.0%} is above the {action_threshold:.0%} alert line"
-        elif last_p >= action_threshold / 2:
-            decision_value = "WATCH"
+            decision_rule = f"{last_p:.0%} is above the {PIT_BOX_THRESHOLD:.0%} box line"
+        elif last_p >= action_threshold:
+            decision_value = "STOP LIKELY"
             decision_tone = "default"
-            decision_rule = f"{last_p:.0%}, alert line at {action_threshold:.0%}"
+            decision_rule = f"{last_p:.0%}, box line at {PIT_BOX_THRESHOLD:.0%}"
         else:
             decision_value = "STAY OUT"
             decision_tone = "default"
@@ -247,7 +239,7 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                 value=int(np.clip(selected_lap if selected_lap > 0 else max_lap, min_lap, max_lap)),
                 key=sim_key,
             )
-            sim = _pit_exit_projection(laps, driver, sim_lap)
+            sim = _pit_exit_projection(laps, driver, sim_lap, typical(state["season"], state["gp"]))
             if sim is None:
                 st.info("Not enough lap timing data to estimate pit exit position for this lap.")
             else:
@@ -292,8 +284,8 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
         col_gauge, col_chart = st.columns([1, 3])
         with col_gauge:
             section_card_open("Current Lap Risk", f"{driver} · L{current_lap} · next 3 laps")
-            decision_color = COLORS["accent"] if decision_value == "PIT WINDOW" else COLORS["text"]
-            risk_zone = "HIGH" if last_p >= action_threshold else ("WATCH" if last_p >= action_threshold / 2 else "LOW")
+            decision_color = COLORS["accent"] if decision_value == "BOX" else COLORS["text"]
+            risk_zone = "HIGH" if last_p >= PIT_BOX_THRESHOLD else ("LIKELY" if last_p >= action_threshold else "LOW")
             trend_df = prob_df.tail(10).copy() if not prob_df.empty else pd.DataFrame()
             trend_fig = go.Figure()
             if not trend_df.empty:
@@ -307,7 +299,8 @@ def render(state: dict, data: SessionData, feat_view: pd.DataFrame) -> None:
                     hovertemplate="L%{x}<br>P: %{y:.0%}<extra></extra>",
                     showlegend=False,
                 ))
-                trend_fig.add_hline(y=action_threshold, line_dash="dash", line_color=COLORS["line"], line_width=1)
+                for level in (action_threshold, PIT_BOX_THRESHOLD):
+                    trend_fig.add_hline(y=level, line_dash="dash", line_color=COLORS["line"], line_width=1)
                 trend_fig.update_layout(
                     height=110,
                     margin=dict(l=0, r=0, t=0, b=0),

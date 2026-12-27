@@ -49,6 +49,11 @@ def test_rejoin_behind():
     out = rejoin_behind(lap)
     assert out["RejoinBehind"].tolist() == ["C", "C", "D", "C"]
     assert out["RejoinGap"].tolist() == pytest.approx([1.0, 11.0, 3.0, 41.0])
+    assert out["RejoinPlaces"].tolist() == [2, 1, 1, 0]
+    assert rejoin_behind(lap, 18.5)["RejoinPlaces"].tolist() == [1, 1, 0, 0]  # a short pit lane
+    # Behind a safety car 18.5 s become 12 s.
+    assert rejoin_behind(lap.assign(TrackStatus="4"), 18.5)["RejoinPlaces"].tolist() == [1, 1, 0, 0]
+    assert rejoin_behind(lap.assign(TrackStatus="4"), 15.0)["RejoinPlaces"].tolist() == [0, 0, 0, 0]
 
 
 def test_tyre_wear_adds_the_fuel_effect_back():

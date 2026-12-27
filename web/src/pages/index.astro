@@ -10,12 +10,14 @@ import { SITE } from '../lib/site';
 const [latest] = seasons;
 const high = t.reliability.find((r) => r.predicted >= 0.4 && r.observed < r.predicted - 0.05);
 const years = [...new Set(races.map((r) => r.year))].sort();
-// Open on a lap in the first half where about a quarter of the field has an alert, with the likeliest car on the board.
+// Open on a lap in the first half that shows both calls, with about five cars called and the likeliest on the board.
 const race = readRace(featured.slug);
 const chances = (lap: number) => race.drivers.map((d) => ({ code: d.code, c: d.stops.includes(lap) ? 0 : d.chance[d.lap.indexOf(lap)] ?? 0 }));
 const alerts = (lap: number) => chances(lap).filter(({ c }) => c >= model.threshold * 100).length;
 const half = Array.from({ length: Math.floor(race.laps / 2) }, (_, i) => i + 1).filter((l) => !race.sc.includes(l) && !race.vsc.includes(l));
-const opening = half.reduce((best, l) => (Math.abs(alerts(l) - 5) < Math.abs(alerts(best) - 5) ? l : best), half[0] ?? 1);
+const boxes = (lap: number) => chances(lap).filter(({ c }) => c >= model.box * 100).length;
+const ready = half.filter((l) => boxes(l) > 0 && alerts(l) > boxes(l));
+const opening = (ready.length ? ready : half).reduce((best, l) => (Math.abs(alerts(l) - 5) < Math.abs(alerts(best) - 5) ? l : best), half[0] ?? 1);
 const likeliest = chances(opening).reduce((x, y) => (y.c > x.c ? y : x)).code;
 const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: SITE.name, url: new URL(url(''), Astro.site).href };
 ---
@@ -27,7 +29,7 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: SIT
 
   <section class="wrap" aria-label="Race replay">
     <h2 class="race-name"><a href={url(`races/${featured.slug}/`)}>{featured.event} {featured.year}</a></h2>
-    <Replay race={featured} lap={opening} driver={likeliest} threshold={model.threshold} window={model.window} />
+    <Replay race={featured} lap={opening} driver={likeliest} model={model} />
   </section>
 
   <section class="wrap latest">
@@ -39,9 +41,10 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: SIT
   <section class="wrap block trust">
     <div class="prose">
       <h2>How far to trust it</h2>
-      <p>In the dry races of {t.year}, <strong>{t.stops_flagged} of {t.stops} stops</strong> got an alert in the {model.window} laps before they happened. Of all the laps with an alert, {percent(t.precision)} were followed by a stop that soon. On an average lap, that figure is {percent(t.base_rate)}.</p>
-      {t.wet && <p>Rain makes it harder. In the {t.wet.races} wet races of {t.year}, {t.wet.stops_flagged} of {t.wet.stops} stops got an alert.</p>}
-      <p>So an alert means a stop is several times more likely than usual, not that it is certain. {high && <>The higher figures are a little too confident: when the site said about {percent(high.predicted)}, a stop followed {percent(high.observed)} of the time.</>}</p>
+      <p>In the dry races of {t.year}, the site called <strong>{t.stops_flagged} of {t.stops} stops</strong> likely in the {model.window} laps before they happened. Of all the laps with a call from {percent(model.threshold)} up, {percent(t.precision)} were followed by a stop that soon. On an average lap, that figure is {percent(t.base_rate)}.</p>
+      <p>From {percent(model.box)} the site says "box". Those calls were right {percent(t.box.precision)} of the time, but came before only {t.box.stops_flagged} of the {t.stops} stops.</p>
+      {t.wet && <p>Rain makes it harder. In the {t.wet.races} wet races of {t.year}, {t.wet.stops_flagged} of {t.wet.stops} stops were called likely.</p>}
+      <p>So even a box call is far from certain. {high && <>The higher figures are a little too confident: when the site said about {percent(high.predicted)}, a stop followed {percent(high.observed)} of the time.</>}</p>
       <p>The model learned what teams usually do. It does not know what would have been fastest.</p>
       <p><a href={url('how-it-works/')}>How it works, and where it fails</a></p>
     </div>

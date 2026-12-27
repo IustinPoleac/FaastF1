@@ -293,6 +293,13 @@ def score_laps(df: pd.DataFrame, p: np.ndarray, threshold: float) -> dict:
     alerts = df["LapsUntilPit"].to_numpy()[p >= threshold]
     result["within_6_laps"] = float(((alerts >= 1) & (alerts <= 6)).mean()) if len(alerts) else 0.0
     result["reliability"] = reliability(y, p)
+    from src.config import PIT_BOX_THRESHOLD
+
+    box = p >= PIT_BOX_THRESHOLD
+    result["box"] = {
+        "alerts": int(box.sum()), "precision": float(y[box].mean()) if box.any() else 0.0,
+        "stops_flagged": stop_recall(df, p, PIT_BOX_THRESHOLD)[0],
+    }
     return result
 
 

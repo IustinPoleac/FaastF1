@@ -24,7 +24,11 @@ export interface RaceSummary {
   perCar: number | null;
   /** Laps under a safety car or virtual safety car. */
   neutral: number;
+  /** Seconds a normal stop costs at this circuit. */
+  pitTime: number;
   flagged: number | null;
+  /** Stops that got a "box" call. */
+  boxed: number | null;
   scoredStops: number | null;
 }
 
@@ -139,12 +143,16 @@ export interface Score {
   /** Share of alerts with a stop within six laps: right, or a little early. */
   within_6_laps: number;
   reliability: { predicted: number; observed: number; laps: number }[];
+  /** The same for the stronger call. */
+  box: { alerts: number; precision: number; stops_flagged: number };
 }
 
 export interface ModelInfo {
+  /** From here a stop is likely... */
   threshold: number;
+  /** ...and from here the site says "box". */
+  box: number;
   window: number;
-  pit_loss: number;
   reasons: [string, number][];
   seasons: SeasonScore[];
 }

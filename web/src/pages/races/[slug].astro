@@ -31,10 +31,11 @@ const raced = race.laps > 5;
 const note = !raced
   ? `Rain stopped this race after ${race.laps} laps, all of them behind the safety car. There was no racing, so there is nothing to replay or predict.`
   : race.scored
-  ? `The model flagged ${race.flagged} of ${race.scoredStops} stops in the ${model.window} laps before they happened. It had only seen races run before this one.${race.wet ? ' It rained, which makes stops harder to predict, and the next tyre too hard, so the site does not guess it here.' : ''}`
+  ? `In the ${model.window} laps before each stop, the model called ${race.flagged} of ${race.scoredStops} stops at least likely, and said "box" for ${race.boxed} of them. It had only seen races run before this one.${race.wet ? ' It rained, which makes stops harder to predict, and the next tyre too hard, so the site does not guess it here.' : ''}`
   : race.tyreData
     ? 'There are no predictions here: this is the first season in the data, so the model had nothing to learn from yet. The replay shows every stop.'
     : 'The official feed lost the tyre data for this race, so there are no predictions here. The replay still shows positions and stops.';
+const whole = (v: number) => Math.round(v * 100);
 const map = tracks.get(race.slug);
 const facts = [
   ['Winner', race.winner], ['Date', longDate(race.date)], ...(race.wet ? [['Weather', 'Rain']] : []), ['Circuit', race.track],
@@ -60,13 +61,13 @@ const jsonLd = {
 
     <RaceBar name={`${place(race.event)} ${race.year}`} path={map?.path} parts={parts} drivers={full.drivers} />
 
-    {raced && <Replay race={race} lap={Math.min(10, race.laps)} threshold={model.threshold} window={model.window} />}
+    {raced && <Replay race={race} lap={Math.min(10, race.laps)} model={model} />}
 
     <p class="note muted">{note}</p>
 
-    <race-lab data-alert={Math.round(model.threshold * 100)} data-race={url(`data/races/${race.slug}.json`)} data-detail={url(`data/races/${race.slug}.detail.json`)}>
+    <race-lab data-likely={whole(model.threshold)} data-box={whole(model.box)} data-race={url(`data/races/${race.slug}.json`)} data-detail={url(`data/races/${race.slug}.detail.json`)}>
       <Result race={full} detail={detail} />
-      <Strategy race={full} detail={detail} others={others} window={model.window} alert={Math.round(model.threshold * 100)} />
+      <Strategy race={full} detail={detail} others={others} window={model.window} likely={whole(model.threshold)} box={whole(model.box)} />
       {raced && <>
         {track && <Overtakes race={full} track={track} />}
         <Pace race={full} detail={detail} />
