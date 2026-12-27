@@ -2,7 +2,7 @@
 # Lightweight API image — XGBoost + FastAPI only, no Streamlit.
 # Built from project root: docker build -f api/Dockerfile -t faastf1-api .
 
-FROM python:3.13.18-slim
+FROM python:3.15.2-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
