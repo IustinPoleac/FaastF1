@@ -1,20 +1,19 @@
 # FaastF1
 
-Predicts pit stops in Formula 1 races and shows the prediction lap by lap.
+Will this car stop for tyres in the next three laps? FaastF1 answers that for every driver on every lap of
+112 Formula 1 races, and shows how often it was right.
 
-**See it live: https://iustinpoleac.github.io/FaastF1/**
+**[Open the site](https://iustinpoleac.github.io/FaastF1/)** · [How it works](https://iustinpoleac.github.io/FaastF1/how-it-works/) · [A box call that came true](https://iustinpoleac.github.io/FaastF1/races/2026-austrian/?lap=18&driver=PIA)
 
-| Part | What it is | Where |
-| --- | --- | --- |
-| Public site | Static site: every race since 2021 with replay, strategy, pace, tyre wear, positions, overtakes on a 3D track map, driver comparison and qualifying, plus season standings | `web/` |
-| Dashboard | Streamlit workbench with eleven detailed views, for local use | `src/app/dashboard/` |
-| Model API | FastAPI service around the same models | `api/` |
-| Models | XGBoost for "stop within 3 laps?" and "which tyre?", optional BiLSTM | `src/models/` |
+[![publish](https://github.com/IustinPoleac/FaastF1/actions/workflows/publish.yml/badge.svg)](https://github.com/IustinPoleac/FaastF1/actions/workflows/publish.yml)
+[![security](https://github.com/IustinPoleac/FaastF1/actions/workflows/security.yml/badge.svg)](https://github.com/IustinPoleac/FaastF1/actions/workflows/security.yml)
+
+![The replay of the 2026 Austrian Grand Prix: running order, tyres and pit chance per driver](docs/screenshot.png)
 
 ## How good is it?
 
-On the site, every race is predicted by a model trained only on the races before it. There are two calls:
-"stop likely" from 25% and "box" from 50%.
+Every race is predicted by a model trained only on the races before it, the way it would have been on that day.
+There are two calls: "stop likely" from 25% and "box" from 50%.
 
 | 2026 | Dry, 21 races | Wet, 2 races |
 | --- | --- | --- |
@@ -23,102 +22,111 @@ On the site, every race is predicted by a model trained only on the races before
 | Stops with a box call in the three laps before | 179 of 642 (28%) | 29 of 128 (23%) |
 | Box calls followed by a stop within three laps | 54% | 85% |
 | The same for an average lap | 8% | 15% |
-| ROC AUC | 0.84 | 0.84 |
 
-The saved models in `artifacts/`, trained on 2021 to 2025 only, do almost as well on 2026 (390 of 642 stops, 38%
-right). `artifacts/metrics.json` has all their numbers. The 25% level was chosen on 2023 to 2025. The 50% level was
-added after the 2026 results were known, so 2027 is its first real test.
+So a "likely" call is right almost five times as often as a random lap, and still wrong more often than not. The model
+learns what teams usually do, not what would have been fastest. It fails under one-off rules (Monaco and Qatar 2025),
+and in the rain it does not predict the tyre, because there it guessed worse than always picking the intermediate.
 
-The model learns what teams usually do, not what would have been fastest. It fails under one-off rules
-(Monaco and Qatar 2025). In the rain it predicts stops but not the tyre: there it guessed worse than always picking
-the intermediate.
+The 25% level was chosen on 2023 to 2025. The 50% level was added after the 2026 results were known, so 2027 is its
+first real test.
 
-On every lap it only sees what was known 25 seconds after the car crossed the line. `tests/test_field.py` checks this by
-cutting races off at that moment: the inputs must not change.
+## How it fits together
 
-## Run the dashboard
-
-Python 3.13.
-
-```powershell
-python -m venv "$HOME\venvs\faastf1"
-& "$HOME\venvs\faastf1\Scripts\python.exe" -m pip install -r requirements.txt
-& "$HOME\venvs\faastf1\Scripts\python.exe" -m streamlit run src/app/dashboard/main.py
+```mermaid
+flowchart LR
+  subgraph sources [Free sources]
+    A[FastF1 and OpenF1<br/>laps, tyres, positions]
+    B[Jolpica<br/>results, qualifying]
+  end
+  A --> C[Clean laps<br/>src/data]
+  C --> D[What was known<br/>25 s after each lap<br/>60 inputs]
+  D --> E[(training/<br/>one file per race)]
+  E --> F[Model trained again<br/>before every race<br/>src/models]
+  D --> F
+  F --> G[JSON files<br/>src/export]
+  B --> G
+  G --> H[Website<br/>web/]
+  F --> I[Dashboard and API<br/>for local use]
+  H --> J{All checks<br/>pass?}
+  J -->|yes| K[GitHub Pages]
+  J -->|no| L[Nothing changes]
 ```
 
-Optional extras: `requirements-lstm.txt` for the neural network, `requirements-agent.txt` for the AI strategist
-(put `ANTHROPIC_API_KEY=...` in a `.env` file).
+Every Monday, GitHub Actions adds the races run since the last update, tests the new data, saves it and publishes the
+site. If a check fails, the site stays as it was and an issue is opened.
 
-## Run the site
+## Choices, and why
 
-Node 22.23 or newer.
+| Choice | Instead of | Why |
+| --- | --- | --- |
+| Train again before every race | One split into training and test | A random split puts laps of the same race on both sides and makes the model look better than it is |
+| Cut the data off 25 seconds after the car crosses the line | Everybody's lap N | The leader finishes lap N up to a minute before the last car. Using all of lap N tells the model about safety cars that come out later |
+| XGBoost | LightGBM, random forest, logistic regression, neural network | Level with LightGBM and ahead of the rest. The neural network came last: [comparison](experiments/results.md) |
+| Three laps ahead | Five laps | Five would raise the score, but a warning that vague is no use to a pit wall |
+| Real percentages | Giving stops more weight in training | Weighting finds more stops, but then "30%" no longer means 30% |
+| Static site (Astro) | A running Streamlit app | Opens at once, costs nothing, cannot go down, and has no server to attack |
+| Word search for the AI strategist | A vector database | The library has a few dozen passages. The database added 100 MB and packages with known holes |
 
-```powershell
+What did not help, so you do not have to try it: more seasons (twice the races gave 1.4 points), fresh tyre sets,
+practice pace, pit lane time as an input, and team radio (only 5% of stops had a public message shortly before).
+
+## How it is tested
+
+- **Python, 111 tests.** Races cut off at the moment of a prediction must give the same inputs
+  (`tests/test_field.py`). Two real races, one dry and one wet, are exported again and compared with what is on the
+  site. Every tab of the dashboard is opened. Nothing in the tests uses the internet.
+- **Browser, 66 tests** on a desktop and a phone screen: every kind of page in both themes, the replay against its data
+  file, keyboard, printing, no JavaScript, broken links, and an accessibility check (WCAG 2.2 AA) on every part.
+- **Security:** all packages against known holes and a code scan, on every push and every Monday.
+
+## Run it
+
+Website, with Node 22.23 or newer:
+
+```sh
 cd web
 npm install
 npm run dev
 ```
 
-`.github/workflows/site.yml` publishes it to GitHub Pages and adds new races every Monday. Each new race is
-predicted by a model trained on everything before it, then joins the training data in `training/`.
-Enable it once under Settings > Pages > Source: GitHub Actions. Site name and links live in `web/src/lib/site.ts`.
-Colours and the speed of every transition are at the top of `web/src/styles/global.css`.
+Dashboard, with Python 3.13:
 
-## Common jobs
-
-```powershell
-python scripts/export_site.py --years 2026     # add new races to the site
-python scripts/precache_races.py --years 2026  # prepare races for the dashboard
-python -m src.models.pitstop                   # retrain and test
-python -m src.monitoring.run --year 2026       # has the data drifted?
-pytest                                         # tests
+```sh
+python -m venv .venv
+.venv/Scripts/activate            # Windows. On Mac and Linux: source .venv/bin/activate
+pip install -r requirements.txt
+streamlit run src/app/dashboard/main.py
 ```
 
-## Where the laps come from
+Dashboard and model API together: `docker compose up --build`, then open http://localhost:8000.
+For the AI strategist, also install `requirements-agent.txt` and put `ANTHROPIC_API_KEY=...` in a `.env` file.
 
-FastF1 reads Formula 1's timing archive, which has asked for an F1TV login since 15 October 2026. When FastF1 has no
-data for a race, `src/data/openf1.py` gets it from [OpenF1](https://openf1.org) instead: free, no key, seasons from
-2023. It repairs the holes in that feed (lost laps, tyre changes logged on the wrong lap, red flags logged as text) and returns the same columns.
-Races already in `data/parquet/` are never downloaded again. That folder is not in git, but `training/` is: one small
-file per race with the model inputs, so the models can be retrained anywhere without the old laps.
+| Job | Command |
+| --- | --- |
+| Add new races to the site | `python scripts/export_site.py --years 2026` |
+| Train and test the saved models | `python -m src.models.pitstop` |
+| Compare algorithms | `python experiments/compare_models.py` |
+| See whether new races differ from the training data | `python -m src.monitoring.run --year 2026` |
+| Python tests and style | `pip install -r requirements-test.txt`, then `pytest` and `ruff check .` |
+| Browser tests | `cd web`, `npx playwright install chromium`, then `npm test` |
 
-## Where the overtakes come from
+## Find your way
 
-OpenF1 logs when a place changed hands, not where, and mixes real passes with places won in the pits.
-`src/data/overtakes.py` draws the lap from the cars' positions, follows both cars along it and finds the point where
-one goes by the other. It leaves out lap 1, safety cars and red flags, pit stops, cars that were barely moving, and two
-cars that swapped back within 8 seconds. Positions arrive about four times a second, so a pass is right to the corner,
-not to the metre, and totals can differ from published counts, which use other rules. When the feed has good positions
-for under 90% of the laps (Monaco and Hungary 2026), the race gets its track from qualifying and no list of passes.
+| Folder | What is in it |
+| --- | --- |
+| `src/data/` | Getting and cleaning laps, the inputs of the model (`processor.py`, `field.py`), overtakes, pit times |
+| `src/models/` | Training, testing, prediction sets, explanations, tyre wear |
+| `src/export/` | The JSON files behind the website |
+| `src/app/dashboard/` | Streamlit workbench with eleven detailed views |
+| `api/` | FastAPI service around the same models |
+| `web/` | The website: Astro, plain TypeScript, no framework in the browser |
+| `experiments/` | The comparison of algorithms |
+| `training/`, `artifacts/` | Model inputs of every race since 2021, and the saved models with their results |
 
-A new race takes about 40 seconds and is kept in `data/overtakes/`. Corner numbers come from the
-[MultiViewer](https://multiviewer.app) circuit maps.
-
-## Layout
-
-```
-src/data/fetcher.py     raw laps, real gaps, pit stop labels
-src/data/openf1.py      second source for laps, used when FastF1 has none
-src/data/overtakes.py   track shape and where every pass happened
-src/data/jolpica.py     results, qualifying and calendar
-src/data/analysis.py    undercuts, tyre wear, where a stop drops you
-src/data/season.py      standings and teammate battles
-src/data/processor.py   features (only what was known on that lap)
-src/data/field.py       features about the other cars, replayed on the race clock
-src/data/history.py     training data, one file per race in training/
-src/data/pit_times.py   seconds lost by a stop at each circuit, for the rejoin position
-src/data/cache.py       versioned race cache; bump SCHEMA_VERSION when columns change
-src/data/races.py       one race with everything derived from it
-src/models/pitstop.py   training, testing, prediction sets, explanations
-scripts/export_site.py  static data for the site
-training/               model inputs of every race since 2021
-artifacts/              trained models and their test results
-pipelines/, dbt_f1/     optional SQL warehouse (Prefect, DuckDB, dbt)
-legacy/                 earlier dashboards, kept for reference
-```
+More on the sources and how overtakes are found: [docs/data.md](docs/data.md).
 
 ## Notice
 
 This project is unofficial and is not associated in any way with the Formula 1 companies. F1, FORMULA ONE,
 FORMULA 1, FIA FORMULA ONE WORLD CHAMPIONSHIP, GRAND PRIX and related marks are trade marks of Formula One
-Licensing B.V. Data: [FastF1](https://docs.fastf1.dev/), [OpenF1](https://openf1.org/), [MultiViewer](https://multiviewer.app/) and [Jolpica](https://github.com/jolpica/jolpica-f1).
+Licensing B.V.
