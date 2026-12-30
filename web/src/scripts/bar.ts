@@ -23,7 +23,8 @@ class SiteBar extends HTMLElement {
     });
     picker.addEventListener('keydown', (e) => { if (e.key === ' ') { e.preventDefault(); void this.toggle(!this.open); } });
     this.q('.veil').addEventListener('click', () => void this.toggle(false));
-    this.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.open) { void this.toggle(false); picker.focus(); } });
+    // On the whole page: in Safari a clicked button does not take the focus, so the key would miss the menu.
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && this.open) { void this.toggle(false); picker.focus(); } });
     this.addEventListener('focusout', (e) => { if (this.open && e.relatedTarget instanceof Node && !this.contains(e.relatedTarget)) void this.toggle(false); });
     for (const b of this.querySelectorAll<HTMLButtonElement>('[data-year]')) b.addEventListener('click', () => this.show(Number(b.dataset.year)));
     this.theme();
