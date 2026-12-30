@@ -1,4 +1,5 @@
 ---
+import { count } from '../../lib/format';
 import type { Race, RaceDetail } from '../../lib/types';
 interface Props { race: Race; detail: RaceDetail }
 const { race, detail } = Astro.props;
@@ -24,8 +25,8 @@ const flat = rows.some((r) => r.w.loss !== null && r.w.loss <= 0);
         <tr>
           <td><span class="fit"><span class="tyre" data-t={LETTER[c]}>{LETTER[c]}</span>{c.charAt(0) + c.slice(1).toLowerCase()}</span></td>
           <td class="num">{w.stints}</td>
-          <td class="num">{w.average} laps</td>
-          <td class="num">{w.longest} laps</td>
+          <td class="num">{count(w.average, 'lap')}</td>
+          <td class="num">{count(w.longest, 'lap')}</td>
           <td class="num">{w.loss === null ? 'Too few stints' : `${w.loss < 0 ? '\u2212' : ''}${Math.abs(w.loss).toFixed(2)} s`}</td>
         </tr>
       ))}</tbody>

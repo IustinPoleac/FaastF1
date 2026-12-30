@@ -88,3 +88,8 @@ def test_season_countback_sprints_and_team_moves(monkeypatch):
     assert season["drivers"][3]["finishes"] == [None, None, None, 3]
     duel, = season["duels"]  # one shared weekend with NEW is too few to compare
     assert duel["drivers"] == ["ACE", "OLD"] and duel["race"] == [3, 0] and duel["points"] == [54, 45]
+
+
+def test_names_keep_their_accents():
+    assert jolpica.driver_name({"givenName": "Rafael", "familyName": "Camara"}) == "Rafael Câmara"
+    assert jolpica.driver_name({"givenName": "Sergio", "familyName": "Pérez"}) == "Sergio Pérez"

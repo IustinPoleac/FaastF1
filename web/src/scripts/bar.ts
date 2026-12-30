@@ -75,6 +75,8 @@ class SiteBar extends HTMLElement {
     const button = this.q<HTMLButtonElement>('.theme');
     const system = matchMedia('(prefers-color-scheme: dark)');
     const dark = () => (root.dataset.theme ? root.dataset.theme === 'dark' : system.matches);
+    // The browser's own bar takes the colour of the page, also when the reader's choice differs from the device.
+    const tint = () => { if (root.dataset.theme) for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name=theme-color]')) m.content = dark() ? '#0b0b0e' : '#e6ecf0'; };
     const label = () => { button.title = dark() ? 'Use the light theme' : 'Use the dark theme'; button.setAttribute('aria-label', button.title); };
     button.hidden = false;
     button.addEventListener('click', () => {
@@ -83,6 +85,7 @@ class SiteBar extends HTMLElement {
         root.dataset.theme = next;
         // Back to following the device once the choice matches it.
         try { if ((next === 'dark') === system.matches) localStorage.removeItem('theme'); else localStorage.setItem('theme', next); } catch {}
+        tint();
         label();
       };
       if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return change();
@@ -95,14 +98,29 @@ class SiteBar extends HTMLElement {
 }
 customElements.define('site-bar', SiteBar);
 
-/** A table wider than the screen scrolls, and so does a long list. Then, and only then, the arrow keys must reach it too. */
-const measure = () => {
-  for (const box of document.querySelectorAll('.table-scroll, .passes')) {
-    const scrolls = box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1;
-    for (const [k, v] of Object.entries({ tabindex: '0', ...(box.matches('ol') ? {} : { role: 'region' }), 'aria-label': box.querySelector('caption')?.textContent?.trim() || (box.matches('ol') ? 'Passes' : 'Table') })) {
-      if (scrolls) box.setAttribute(k, v); else box.removeAttribute(k);
-    }
+/** Safari shows the pressed state of a button only on a page that listens for touches. */
+addEventListener('touchstart', () => {}, { passive: true });
+
+/**
+ * Tables, lists and the tabs of a race can be larger than their place. Then, and only then, the edge fades to show
+ * there is more, and the arrow keys reach what is not made of links already.
+ */
+const BOXES = '.table-scroll, .passes, race-bar nav';
+const measure = (box: Element) => {
+  const right = box.scrollWidth - box.clientWidth - box.scrollLeft, below = box.scrollHeight - box.clientHeight - box.scrollTop;
+  const wide = box.scrollWidth > box.clientWidth + 1, tall = box.matches('.passes') && box.scrollHeight > box.clientHeight + 1;
+  const more = wide && right > 1 ? 'right' : tall && below > 1 ? 'below' : '';
+  if (more) box.setAttribute('data-more', more); else box.removeAttribute('data-more');
+  if (box.matches('nav')) return;
+  const list = box.matches('ol');
+  for (const [k, v] of Object.entries({ tabindex: '0', ...(list ? {} : { role: 'region' }), 'aria-label': box.querySelector('caption')?.textContent?.trim() || (list ? 'Passes' : 'Table') })) {
+    if (wide || tall) box.setAttribute(k, v); else box.removeAttribute(k);
   }
 };
-const size = new ResizeObserver(measure);
-for (const box of document.querySelectorAll('.table-scroll, .passes')) size.observe(box);
+const size = new ResizeObserver((all) => { for (const { target } of all) measure(target); });
+const content = new MutationObserver((all) => { for (const box of new Set(all.map((m) => m.target as Element))) measure(box); });
+for (const box of document.querySelectorAll(BOXES)) {
+  size.observe(box);
+  if (box.matches('.passes')) content.observe(box, { childList: true });
+  box.addEventListener('scroll', () => measure(box), { passive: true });
+}

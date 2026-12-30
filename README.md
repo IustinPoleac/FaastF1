@@ -71,10 +71,10 @@ practice pace, pit lane time as an input, and team radio (only 5% of stops had a
 
 ## How it is tested
 
-- **Python, 84 tests.** Races cut off at the moment of a prediction must give the same inputs
+- **Python, 85 tests.** Races cut off at the moment of a prediction must give the same inputs
   (`tests/test_field.py`). Two real races, one dry and one wet, are exported again and compared with what is on the
   site. Nothing in the tests uses the internet.
-- **Browser, 100 tests** on a desktop, an Android phone and an iPhone: every kind of page in both themes, the replay against its data
+- **Browser, 118 tests** on a desktop, an Android phone and an iPhone: every kind of page in both themes, the replay against its data
   file, keyboard, printing, no JavaScript, broken links, and an accessibility check (WCAG 2.2 AA) on every part.
 - **Security:** all packages against known holes and a code scan, on every push and every Monday.
 

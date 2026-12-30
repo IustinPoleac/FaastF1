@@ -77,6 +77,12 @@ def schedule(year: int) -> list[dict]:
     } for r in _races(year, "", "")]
 
 
+def driver_name(driver: dict) -> str:
+    """First and last name, with the accents Jolpica leaves out."""
+    name = f"{driver['givenName']} {driver['familyName']}"
+    return {"Rafael Camara": "Rafael Câmara"}.get(name, name)
+
+
 def race_results(year: int) -> list[dict]:
     """One row per driver per Grand Prix and per sprint."""
     out = []
@@ -86,7 +92,7 @@ def race_results(year: int) -> list[dict]:
                 out.append({
                     "round": int(race["round"]), "session": session,
                     "code": r["Driver"].get("code") or r["Driver"]["familyName"][:3].upper(),
-                    "name": f"{r['Driver']['givenName']} {r['Driver']['familyName']}",
+                    "name": driver_name(r["Driver"]),
                     "team": team_name(r["Constructor"]["name"], year), "grid": int(r.get("grid") or 0),
                     "position": int(r["position"]), "classified": r["positionText"],
                     "points": float(r["points"]), "status": r["status"],
@@ -106,7 +112,7 @@ def qualifying(year: int) -> dict[int, list[dict]]:
     """{round: [{code, name, team, position, q1, q2, q3} ...]} in seconds."""
     return {
         int(race["round"]): [{
-            "code": q["Driver"].get("code"), "name": f"{q['Driver']['givenName']} {q['Driver']['familyName']}",
+            "code": q["Driver"].get("code"), "name": driver_name(q["Driver"]),
             "team": team_name(q["Constructor"]["name"], year), "position": int(q["position"]),
             "q1": _seconds(q.get("Q1")), "q2": _seconds(q.get("Q2")), "q3": _seconds(q.get("Q3")),
         } for q in race["QualifyingResults"]]

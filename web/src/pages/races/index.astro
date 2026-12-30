@@ -40,6 +40,7 @@ const years = [...new Set(races.map((r) => r.year))].sort((a, b) => b - a);
   summary::-webkit-details-marker { display: none; }
   summary::after { content: ''; width: 0.65rem; height: 0.65rem; margin: -0.35rem 0.4rem 0 auto; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform var(--move) var(--ease); }
   details[open] summary::after { margin-top: 0.35rem; transform: rotate(225deg); }
-  summary:hover h2 { color: var(--call-ink); }
+  summary:active h2 { color: var(--call-ink); }
+  @media (hover: hover) and (pointer: fine) { summary:hover h2 { color: var(--call-ink); } }
   details :global(.tiles) { margin-top: var(--s3); }
 </style>

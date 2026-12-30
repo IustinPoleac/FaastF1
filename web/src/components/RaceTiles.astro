@@ -1,6 +1,6 @@
 ---
 import { tracks } from '../lib/data';
-import { count, longDate, place, url, verdict } from '../lib/format';
+import { count, gp, longDate, url, verdict } from '../lib/format';
 import type { RaceSummary } from '../lib/types';
 import Outline from './Outline.astro';
 interface Props { races: RaceSummary[]; label: string; withYear?: boolean }
@@ -12,9 +12,9 @@ const { races, label, withYear = false } = Astro.props;
     return (
       <li><a href={url(`races/${r.slug}/`)} data-morph>
         {track && <Outline path={track.path} />}
-        <strong>{place(r.event)}{withYear && ` ${r.year}`}</strong>
+        <strong>{gp(r.event)}{withYear && ` ${r.year}`}</strong>
         <span class="facts-line">{longDate(r.date).replace(/ \d{4}$/, '')}{r.winner && <>, won by {r.winner}</>}</span>
-        <span class="muted">{track?.passes != null && <>{count(track.passes, 'overtake')}<br /></>}{r.scored ? `${verdict(r)} stops flagged` : verdict(r)}</span>
+        <span class="muted">{track?.passes != null ? <>{count(track.passes, 'overtake')}<br /></> : r.year >= 2023 && <>Overtakes not known<br /></>}{r.scored ? `${verdict(r)} stops flagged` : verdict(r)}</span>
       </a></li>
     );
   })}
@@ -26,9 +26,13 @@ const { races, label, withYear = false } = Astro.props;
   .tiles strong { font: 800 1.875rem/1 var(--tight); }
   .tiles .facts-line { line-height: 1.35; }
   .tiles .muted { font-size: 0.9375rem; line-height: 1.4; }
-  .tiles a:hover { background: var(--hover); color: inherit; }
+  .tiles a:active { background: var(--hover); color: inherit; }
   /* Pointing at a race sends one lap round its track. */
-  .tiles a:is(:hover, :focus-visible) .line, .drawer a:is(:hover, :focus-visible) .line { stroke: var(--call-ink); animation: draw var(--slow) var(--ease); }
+  :is(.tiles, .drawer) a:focus-visible .line { stroke: var(--call-ink); animation: draw var(--slow) var(--ease); }
+  @media (hover: hover) and (pointer: fine) {
+    .tiles a:hover { background: var(--hover); color: inherit; }
+    :is(.tiles, .drawer) a:hover .line { stroke: var(--call-ink); animation: draw var(--slow) var(--ease); }
+  }
   @media (max-width: 40rem) {
     .tiles { grid-template-columns: 1fr 1fr; }
     .tiles a { padding: var(--s2) 0.75rem 0.75rem; }

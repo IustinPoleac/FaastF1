@@ -1,4 +1,4 @@
-import { lapTime, median, signed, TYRE_NAMES } from '../lib/format';
+import { count, lapTime, median, signed, TYRE_NAMES } from '../lib/format';
 import type { Driver, DriverDetail, Race, RaceDetail } from '../lib/types';
 import { lapTicks, niceTicks } from '../lib/ticks';
 import { GREY, heat, markHeat, Plot, type Line } from './charts';
@@ -97,7 +97,7 @@ class RaceLab extends HTMLElement {
         const car = this.byCode.get(id)!, i = at(car, lap);
         if (i < 0) return '';
         const now = car.stops.includes(lap) ? 'stops' : car.chance[i] === null ? 'no prediction' : `${car.chance[i]}% pit chance`;
-        return `${id}, lap ${lap}: ${now}, ${TYRE_NAMES[car.tyre[i]]} tyres ${car.age[i]} laps old`;
+        return `${id}, lap ${lap}: ${now}, ${TYRE_NAMES[car.tyre[i]]} tyres ${count(car.age[i], 'lap')} old`;
       }, setPick);
     }
 
@@ -156,7 +156,7 @@ class RaceLab extends HTMLElement {
       height: 320, x: [0, oldest], y: [low, top],
       xTicks: niceTicks(0, oldest, 6), yTicks: niceTicks(low, top, 5), zero: true,
       yText: (v) => `${v} s`, xTitle: 'Laps on the tyre', yTitle: 'Slower than on new tyres',
-      tip: (line, age, v) => `${name(line.id)}, ${age} laps old: ${signed(v, 2)} s a lap`,
+      tip: (line, age, v) => `${name(line.id)}, ${count(age, 'lap')} old: ${signed(v, 2)} s a lap`,
     });
   }
 

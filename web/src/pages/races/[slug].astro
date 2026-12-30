@@ -12,7 +12,7 @@ import Strategy from '../../components/race/Strategy.astro';
 import Wear from '../../components/race/Wear.astro';
 import Weekend from '../../components/race/Weekend.astro';
 import { model, races, readDetail, readRace, readTrack, tracks } from '../../lib/data';
-import { longDate, place, url, verdict } from '../../lib/format';
+import { gp, longDate, url, verdict } from '../../lib/format';
 import type { RaceSummary } from '../../lib/types';
 
 export function getStaticPaths() {
@@ -30,6 +30,8 @@ const name = `${race.event} ${race.year}`;
 const raced = race.laps > 5;
 const note = !raced
   ? `Rain stopped this race after ${race.laps} laps, all of them behind the safety car. There was no racing, so there is nothing to replay or predict.`
+  : race.scored && !race.scoredStops
+  ? 'No car stopped for tyres in this race, so there was no stop for the model to see coming. It had only seen races run before this one.'
   : race.scored
   ? `In the ${model.window} laps before each stop, the model called ${race.flagged} of ${race.scoredStops} stops at least likely, and said "box" for ${race.boxed} of them. It had only seen races run before this one.${race.wet ? ' It rained, which makes stops harder to predict, and the next tyre too hard, so the site does not guess it here.' : ''}`
   : race.tyreData
@@ -56,12 +58,12 @@ const jsonLd = {
 <Base title={`${name}: pit stops lap by lap`} description={`Replay the ${name}: tyres, gaps, lap times and every driver's pit chance on all ${race.laps} laps.${race.winner ? ` Won by ${race.winner}.` : ''}`} jsonLd={jsonLd} race={race.slug}>
   <div class="wrap page">
     <div class="hero">
-      <h1>{place(race.event)} <span>Grand Prix {race.year}</span></h1>
+      <h1>{race.event.replace(/ Grand Prix$/, '')} <span>Grand Prix {race.year}</span></h1>
       {map && <div class="map"><Outline path={map.path} trace label={`Track layout: ${race.track}, ${(track!.length / 1000).toFixed(1)} km`} /></div>}
       <dl class="strip">{facts.map(([k, v]) => <div><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
     </div>
 
-    <RaceBar name={`${place(race.event)} ${race.year}`} path={map?.path} parts={parts} drivers={full.drivers} />
+    <RaceBar name={`${gp(race.event)} ${race.year}`} path={map?.path} parts={parts} drivers={full.drivers} />
 
     <div class="parts">
       {raced ? <section id="replay" aria-label="Replay">
@@ -90,11 +92,11 @@ const jsonLd = {
     <nav class="onward" aria-label="Other races">
       {onward && <a class="big" href={url(`races/${onward.slug}/`)} data-morph data-go={next ? 'next' : 'prev'}>
         <span>{next ? 'Next race' : 'Previous race'}</span>
-        <strong>{place(onward.event)} {onward.year}</strong>
+        <strong>{gp(onward.event)} {onward.year}</strong>
         {tracks.has(onward.slug) && <Outline path={tracks.get(onward.slug)!.path} />}
       </a>}
       <p>
-        {next && prev && <a href={url(`races/${prev.slug}/`)} data-go="prev">Previous race: {place(prev.event)} {prev.year}</a>}
+        {next && prev && <a href={url(`races/${prev.slug}/`)} data-go="prev">Previous race: {gp(prev.event)} {prev.year}</a>}
         <a href={url(`seasons/${race.year}/`)}>{race.year} standings</a>
         <a href={url('races/')}>All races</a>
       </p>
@@ -117,7 +119,8 @@ const jsonLd = {
   race-lab section > * { min-width: 0; }
   race-lab section > h2 + * { margin-top: calc(var(--s2) * -1); }
   race-lab h3 { padding-bottom: 0.4rem; }
-  race-lab h3 + p { max-width: 70ch; padding-bottom: var(--s2); }
+  race-lab .note { max-width: 58ch; }
+  race-lab h3 + p { max-width: 58ch; padding-bottom: var(--s2); }
   race-lab .key { padding-top: 0.75rem; }
   race-lab td, race-lab th { white-space: nowrap; }
   race-lab .long { white-space: normal; min-width: 16rem; }
@@ -143,7 +146,7 @@ const jsonLd = {
   .strip { display: flex; flex-wrap: wrap; gap: var(--s2) clamp(1.25rem, 2.2vw, 2rem); margin: 0; }
   .strip dt { color: var(--muted); font-size: 0.9375rem; }
   .strip dd { margin: 0; font-weight: 700; font-size: 1.125rem; line-height: 1.3; }
-  .note { max-width: 80ch; }
+  .note { max-width: 58ch; }
   #replay { display: grid; gap: var(--s3); }
   @media (min-width: 48rem) {
     .hero { grid-template-columns: minmax(0, 1fr) clamp(14rem, 25vw, 21rem); align-items: end; }
@@ -152,9 +155,13 @@ const jsonLd = {
   .onward { display: grid; gap: var(--s2); padding-top: var(--s5); font-weight: 600; }
   .onward p { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); }
   .big { --weight: 2.4; display: grid; grid-template-columns: minmax(0, 1fr) clamp(7rem, 24vw, 18rem); align-items: center; gap: 0 var(--s4); padding: var(--s3) clamp(1rem, 3vw, 2.5rem); background: var(--paper); text-decoration: none; transition: background-color var(--quick); }
-  .big:hover { background: var(--hover); color: inherit; }
+  .big:active { background: var(--hover); color: inherit; }
   .big span { align-self: end; color: var(--muted); }
   .big strong { grid-row: 2; align-self: start; font: 800 clamp(2.5rem, 7vw, 5.5rem)/0.9 var(--tight); }
   .big :global(.outline) { grid-column: 2; grid-row: 1 / span 2; }
-  .big:is(:hover, :focus-visible) :global(.line) { stroke: var(--call-ink); animation: draw var(--slow) var(--ease); }
+  .big:focus-visible :global(.line) { stroke: var(--call-ink); animation: draw var(--slow) var(--ease); }
+  @media (hover: hover) and (pointer: fine) {
+    .big:hover { background: var(--hover); color: inherit; }
+    .big:hover :global(.line) { stroke: var(--call-ink); animation: draw var(--slow) var(--ease); }
+  }
 </style>

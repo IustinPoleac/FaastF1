@@ -62,6 +62,79 @@ test('theme button switches and is remembered', async ({ page }) => {
   expect(await sheet()).toBe(light);
 });
 
+test('the browser bar takes the colour of the theme you pick', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  await page.goto('');
+  const bar = () => page.evaluate(() => [...document.querySelectorAll<HTMLMetaElement>('meta[name=theme-color]')].find((m) => matchMedia(m.media).matches)!.content);
+  expect(await bar()).toBe('#e6ecf0');
+  await page.getByRole('button', { name: 'Use the dark theme' }).click();
+  expect(await bar()).toBe('#0b0b0e');
+  await page.goto('races/');
+  expect(await bar()).toBe('#0b0b0e');
+});
+
+test('nothing is cut off on small screens, tablets or with large text', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const path of ['', 'races/2026-austrian/']) {
+    await page.goto(path);
+    await expect(page.locator('race-replay .rows button').first()).toBeVisible();
+    for (const width of [320, 344, 390, 768, 834, 900, 1024]) {
+      await page.setViewportSize({ width, height: 900 });
+      const out = await page.evaluate(() => {
+        const edge = (sel: string) => Math.max(...[...document.querySelectorAll(sel)].map((e) => e.getBoundingClientRect().right));
+        return { chance: edge('.sheet .chance') - edge('.sheet'), board: edge('.plate') - edge('.board'), page: edge('.board, .sheet, .theme') - innerWidth };
+      });
+      for (const [what, by] of Object.entries(out)) expect(by, `${what} at ${width}`).toBeLessThanOrEqual(0.5);
+      const heads = page.locator('.sheet .head > span:visible');
+      const boxes = await heads.evaluateAll((all) => all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return [b.left, b.right]; }));
+      boxes.slice(1).forEach(([left], i) => expect(left, `headings overlap at ${width}`).toBeGreaterThanOrEqual(boxes[i][1]));
+    }
+  }
+});
+
+test('the race menu fits on every phone', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const width of [320, 375, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('');
+    await page.getByRole('button', { name: 'Races', exact: true }).click();
+    for (const year of ['2025', '2021']) {
+      await page.getByRole('group', { name: 'Season' }).getByRole('button', { name: year }).click();
+      const right = await page.locator('.drawer-years button, .drawer-tracks a').evaluateAll((all) => Math.max(...all.map((e) => { const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().right; })));
+      expect(right, `${year} at ${width}`).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test('hover colours need a mouse', async ({ page }) => {
+  for (const path of ['', 'races/', 'races/2026-austrian/', 'seasons/2026/']) {
+    await page.goto(path);
+    const loose = await page.evaluate(() => {
+      const found: string[] = [];
+      const walk = (rules: CSSRuleList, gated: boolean) => {
+        for (const rule of rules) {
+          if (rule instanceof CSSStyleRule && !gated && rule.selectorText.includes(':hover')) found.push(rule.selectorText);
+          if (rule instanceof CSSGroupingRule) walk(rule.cssRules, gated || (rule instanceof CSSMediaRule && rule.conditionText.includes('hover')));
+        }
+      };
+      for (const sheet of document.styleSheets) walk(sheet.cssRules, false);
+      return found;
+    });
+    expect(loose, path).toEqual([]);
+  }
+});
+
+test('a table wider than the screen says so until you reach its end', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('seasons/2026/');
+  const table = page.locator('.table-scroll').first();
+  await expect(table).toHaveAttribute('data-more', 'right');
+  await table.evaluate((el) => el.scrollIntoView({ behavior: 'instant' }));
+  await expect(table.getByRole('columnheader', { name: 'Points' })).toBeInViewport({ ratio: 1 });
+  await table.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await expect(table).not.toHaveAttribute('data-more');
+});
+
 test('race menu opens with the keyboard and leads to a race', async ({ page }) => {
   await page.goto('');
   const menu = page.getByRole('button', { name: 'Races', exact: true });

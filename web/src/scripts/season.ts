@@ -1,4 +1,5 @@
 import type { Season } from '../lib/types';
+import { count } from '../lib/format';
 import { niceTicks } from '../lib/ticks';
 import { GREY, Plot } from './charts';
 
@@ -17,6 +18,9 @@ class SeasonPoints extends HTMLElement {
       let sum = 0;
       return { d, points: d.perRace.map((p, i) => [i + 1, (sum += p)] as [number, number]) };
     });
+    // One race makes no line yet, so the first one starts at zero points.
+    const opening = season.rounds.length === 1;
+    if (opening) for (const l of lines) l.points.unshift([0, 0]);
     const top = Math.max(...season.drivers.map((d) => d.points), 1);
     const draw = () => {
       const picked = select.value;
@@ -28,10 +32,10 @@ class SeasonPoints extends HTMLElement {
           const rank = season.drivers.indexOf(d);
           return { id: d.code, points, color: mine ? 'var(--ink)' : GREY, width: mine ? 4 : 1.75, ...(mine || rank < 8 ? { label: d.code } : {}) };
         }),
-        height: 420, x: [1, season.rounds.length], y: [0, top], zero: true,
+        height: 420, x: [opening ? 0 : 1, season.rounds.length], y: [0, top], zero: true,
         xTicks: season.rounds.map((_, i) => i + 1).filter((n) => n === 1 || n % (innerWidth < 640 ? 5 : 2) === 0),
         yTicks: niceTicks(0, top, 5), xTitle: 'Race of the season', yTitle: 'Points, sprints included',
-        tip: (line, n, v) => `${lines.find((l) => l.d.code === line.id)!.d.name}: ${v} points after ${season.rounds[n - 1].name}`,
+        tip: (line, n, v) => `${lines.find((l) => l.d.code === line.id)!.d.name}: ${count(v, 'point')} ${n ? `after ${season.rounds[n - 1].name}` : 'before the season'}`,
         pick: (id) => { select.value = id; draw(); },
       });
       for (const row of document.querySelectorAll<HTMLElement>('tr[data-code]')) row.toggleAttribute('data-picked', row.dataset.code === picked);

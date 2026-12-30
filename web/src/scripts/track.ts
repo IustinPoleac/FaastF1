@@ -178,7 +178,7 @@ class RaceTrack extends HTMLElement {
       const button = make('button');
       button.type = 'button';
       button.setAttribute('aria-pressed', String(this.spot === i));
-      const bar = make('span', 'bar');
+      const bar = make('span', 'spot-bar');
       const kept = all.filter((p) => p.held).length;
       for (const [cls, v] of [['kept', kept], ['lost', all.length - kept]] as const) { const e = make('i', cls); e.style.width = `${(v / most) * 100}%`; bar.append(e); }
       button.append(make('span', '', s.name), bar, make('b', '', String(all.length)));

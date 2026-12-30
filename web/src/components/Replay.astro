@@ -68,11 +68,11 @@ const whole = (v: number) => Math.round(v * 100);
   /* Always there and always the same height, so a safety car changes its colour and moves nothing. */
   race-replay .status { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); height: 3rem; margin-bottom: 2px; padding-inline: 0.75rem; background: var(--paper); transition: background-color var(--move), color var(--move); }
   race-replay .status[data-flag] { background: var(--flag); color: var(--on-flag); }
-  race-replay .lapcount { font: 800 1.75rem/1 var(--tight); white-space: nowrap; }
+  race-replay .lapcount { font: 800 1.75rem/1 var(--tight); font-variant-numeric: tabular-nums; white-space: nowrap; }
   race-replay .flag { font-weight: 700; text-align: right; line-height: 1.2; opacity: 0; transform: translateX(1.5rem); transition: opacity var(--move), transform var(--move) var(--ease); }
   race-replay .status[data-flag] .flag { opacity: 1; transform: none; }
 
-  race-replay .stage { display: grid; gap: var(--s3); align-items: start; }
+  race-replay .stage { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3); align-items: start; }
   race-replay .sheet { background: var(--paper); min-width: 0; }
   race-replay .row {
     display: grid; align-items: center; column-gap: 0.75rem; width: 100%;
@@ -88,7 +88,8 @@ const whole = (v: number) => Math.round(v * 100);
     min-height: 2.25rem; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none;
     color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
-  race-replay .rows button:hover { background: var(--hover); }
+  race-replay .rows button:active { background: var(--hover); }
+  @media (hover: hover) and (pointer: fine) { race-replay .rows button:hover { background: var(--hover); } race-replay .share:hover { color: var(--call-ink); } }
   race-replay .rows button:focus-visible { outline: 3px solid var(--call-ink); outline-offset: -3px; }
   race-replay .rows button[aria-pressed='true'] { background: var(--sheet); box-shadow: inset 0.25rem 0 0 var(--ink); }
   race-replay .p { text-align: right; font-weight: 600; }
@@ -103,14 +104,14 @@ const whole = (v: number) => Math.round(v * 100);
   race-replay .track .later { opacity: 0; transition: opacity var(--move); }
   race-replay[data-future] .track .later { opacity: 0.4; }
   race-replay .chance { justify-self: stretch; text-align: right; }
-  race-replay .rows .chance { align-self: stretch; display: grid; place-items: center end; padding-inline: 0.75rem; font: 800 1.25rem/1 var(--tight); transition: background-color var(--move), color var(--move); }
+  race-replay .rows .chance { align-self: stretch; display: grid; place-items: center end; padding-inline: 0.75rem; font: 800 1.25rem/1 var(--tight); font-variant-numeric: tabular-nums; transition: background-color var(--move), color var(--move); }
   race-replay .rows .chance.likely { background: var(--likely); }
   race-replay .rows .chance.call { background: var(--call); color: #fff; }
   race-replay .rows .chance.quiet { color: var(--muted); font: 400 0.9375rem/1 var(--body); }
   race-replay .under { display: flex; flex-wrap: wrap; justify-content: space-between; }
   race-replay .spoiler { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding-inline: 0.9rem; cursor: pointer; }
   race-replay .share { min-height: 2.75rem; padding: 0 0.9rem; border: 0; background: none; color: inherit; font: 600 1.0625rem/1 var(--body); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; cursor: pointer; }
-  race-replay .share:hover { color: var(--call-ink); }
+  race-replay .share:active { color: var(--call-ink); }
   race-replay .spoiler input { width: 1.15rem; height: 1.15rem; accent-color: var(--ink); }
 
   /* The board a crew holds over the pit wall: black, railed, slot-in plates. */
@@ -145,10 +146,21 @@ const whole = (v: number) => Math.round(v * 100);
     race-replay .loading { min-height: 30rem; }
     race-replay .flag { font-size: 0.9375rem; }
   }
+  /* The smallest phones: the calls matter more than the bar of laps driven. */
+  @media (max-width: 21.99rem) {
+    race-replay .row { grid-template-columns: 1.75rem minmax(4rem, 1fr) 4.25rem 4rem; }
+    race-replay .track { display: none; }
+    race-replay .b-code { font-size: 4.5rem; }
+    race-replay .b-two, race-replay .b-call { font-size: 2rem; }
+  }
   @media (min-width: 48rem) {
     race-replay .stage { grid-template-columns: minmax(0, 1fr) 19rem; }
     race-replay .side { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: calc(var(--stuck, 0px) + var(--s2)); }
     race-replay .curve { grid-column: 1; }
+    race-replay .row { grid-template-columns: 1.75rem 4rem 4.25rem minmax(0, 1fr) 5.75rem; }
+  }
+  /* A tablet held upright has no room for the gaps beside the board. */
+  @media (min-width: 56rem) {
     race-replay .row { grid-template-columns: 1.75rem 4rem 4.5rem 4.25rem minmax(0, 1fr) 5.75rem; }
     race-replay .gap { display: block; }
   }

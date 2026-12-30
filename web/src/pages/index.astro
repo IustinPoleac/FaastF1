@@ -34,7 +34,7 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: SIT
 
   <section class="wrap latest">
     <h2>Pick another race</h2>
-    <RaceTiles races={races.filter((r) => r !== featured).slice(0, 5)} label="Latest races" withYear />
+    <RaceTiles races={races.filter((r) => r !== featured).slice(0, 6)} label="Latest races" withYear />
     <p class="go"><a class="button" href={url('races/')}>See all {races.length} races</a> <a href={url(`seasons/${latest.year}/`)}>{latest.year} standings</a></p>
   </section>
 
@@ -58,6 +58,8 @@ const jsonLd = { '@context': 'https://schema.org', '@type': 'WebSite', name: SIT
   .race-name a { text-decoration: none; }
   .trust { display: grid; gap: var(--s4) var(--s5); align-items: center; }
   .latest { padding-top: var(--s5); display: grid; gap: var(--s3); }
+  /* Six fill two or three columns; five fill the widest row. */
+  @media (min-width: 80.5rem) { .latest :global(.tiles li:nth-child(6)) { display: none; } }
   .go { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); font-weight: 600; }
   @media (min-width: 60rem) {
     .hero { grid-template-columns: 1.35fr 1fr; }

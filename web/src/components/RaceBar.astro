@@ -27,26 +27,27 @@ const { name, path, parts, drivers } = Astro.props;
     display: flex; align-items: center; gap: 0.75rem; flex: none; max-width: 0; overflow: hidden; opacity: 0; visibility: hidden; white-space: nowrap; text-decoration: none;
     transition: max-width var(--move) var(--ease), opacity var(--move), padding var(--move) var(--ease), visibility 0s var(--move);
   }
-  .docked:hover { color: inherit; }
+  @media (hover: hover) and (pointer: fine) { .docked:hover { color: inherit; } race-bar nav a:hover { color: var(--ink); } }
   .docked .outline { width: 3.25rem; flex: none; margin: 0.35rem 0.25rem; --weight: 5; }
   .docked .car { r: 6px; stroke-width: 2; }
   .docked strong { font: 800 1.75rem/1 var(--tight); }
   race-bar[data-docked] .docked { max-width: 22rem; padding-right: var(--s3); opacity: 1; visibility: visible; transition-delay: 0s; }
-  race-bar nav { position: relative; display: flex; align-self: stretch; gap: var(--s3); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  race-bar nav { position: relative; display: flex; align-self: stretch; gap: var(--s3); min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
   race-bar nav a { display: flex; align-items: center; font-weight: 600; text-decoration: none; white-space: nowrap; color: var(--muted); transition: color var(--quick); }
-  race-bar nav a:is(:hover, [aria-current]) { color: var(--ink); }
+  race-bar nav a:is(:active, [aria-current]) { color: var(--ink); }
   race-bar .slide { position: absolute; left: 0; bottom: 0; width: 100px; height: 3px; background: var(--call); transform-origin: left; transform: translateX(var(--x, 0)) scaleX(calc(var(--w, 0) / 100)); transition: transform var(--move) var(--ease); }
   race-bar label { display: flex; align-items: center; gap: 0.6rem; flex: none; margin-left: auto; padding-left: var(--s2); font-weight: 600; }
-  @media (max-width: 75rem) { race-bar label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+  /* The parts of the race come first: the word goes before they do, and then the name. */
+  @media (max-width: 85rem) { race-bar nav { gap: 1.25rem; } }
+  @media (max-width: 79rem) { .docked strong { display: none; } race-bar[data-docked] .docked { padding-right: 0.75rem; } }
+  @media (max-width: 92rem) { race-bar label span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
   @media (max-width: 60rem) {
     race-bar select { max-width: 8.5rem; padding-inline: 0.4rem; }
-    .docked strong { display: none; }
-    race-bar[data-docked] .docked { padding-right: 0.75rem; }
     race-bar nav { gap: 1.1rem; }
   }
   /* On a phone the parts need the full width. The driver sits above them and scrolls away. */
   @media (max-width: 47.99rem) {
-    race-bar { top: -3.75rem; flex-wrap: wrap; height: 7rem; }
+    race-bar { top: -3.75rem; flex-wrap: wrap; height: calc(7rem + 2px); } /* two rows and the lines above and below */
     race-bar .docked { display: none; }
     race-bar label { order: -1; width: 100%; height: 3.75rem; margin: 0; padding: 0; }
     race-bar label span { position: static; width: auto; height: auto; clip-path: none; }

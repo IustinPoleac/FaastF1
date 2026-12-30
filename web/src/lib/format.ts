@@ -6,8 +6,8 @@ export const url = (path: string) => `${base}/${path.replace(/^\//, '')}`;
 export const longDate = (iso: string) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-/** "Qatar Grand Prix" becomes "Qatar". */
-export const place = (event: string) => event.replace(/ Grand Prix$/, '');
+/** "Austrian Grand Prix" becomes "Austrian GP": on its own, "Austrian" is not a name. */
+export const gp = (event: string) => event.replace(/ Grand Prix.*$/, '\u00a0GP');
 
 export const percent = (v: number) => `${Math.round(v * 100)}%`;
 

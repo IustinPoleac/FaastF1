@@ -1,4 +1,4 @@
-import { TYRE_NAMES } from '../lib/format';
+import { count, TYRE_NAMES } from '../lib/format';
 import type { Driver, Race } from '../lib/types';
 import { load, make, onPick, setPick, shape } from './dom';
 
@@ -258,7 +258,7 @@ class RaceReplay extends HTMLElement {
     const plate = this.q('.b-call');
     plate.textContent = inPit ? 'IN PIT' : c === null ? '–' : `${level === 'call' ? 'BOX ' : level === 'likely' ? 'LIKELY ' : ''}${c}%`;
     for (const name of ['call', 'likely']) plate.classList.toggle(name, level === name);
-    this.q('.board').setAttribute('aria-label', `${d.name}, ${i < 0 ? 'out of the race' : `position ${d.pos[i]}`}, ${left} laps left${c === null ? '' : `, ${c}% pit chance`}`);
+    this.q('.board').setAttribute('aria-label', `${d.name}, ${i < 0 ? 'out of the race' : d.pos[i] === null ? 'position not known' : `position ${d.pos[i]}`}, ${count(left, 'lap')} left${c === null ? '' : `, ${c}% pit chance`}`);
 
     for (const s of ['.n-rejoin', '.n-next', '.n-for', '.n-against']) set(s, '');
     if (i < 0) return set('.n-main', `${d.name} is out of the race.`);
@@ -272,7 +272,7 @@ class RaceReplay extends HTMLElement {
     const drop = d.drop[i];
     if (drop !== null && d.pos[i] !== null && left > 0) {
       const near = d.behind[i];
-      const traffic = near ? `, ${near[1].toFixed(1)} s behind ${this.race.drivers[near[0]].code}` : '';
+      const traffic = near ? `, ${near[1].toFixed(1)}\u00a0s behind ${this.race.drivers[near[0]].code}` : '';
       set('.n-rejoin', drop === 0 ? 'A stop now would cost no places.' : `A stop now would mean rejoining around P${d.pos[i]! + drop}${traffic}.`);
     }
     const next = this.q('.n-next');

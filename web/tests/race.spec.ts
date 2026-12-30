@@ -94,6 +94,16 @@ test.describe('parts of the page', () => {
     expect(await shown(page)).toEqual(['tyres']);
   });
 
+  test('a link to a part shows its heading below the bar', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    for (const id of ['result', 'overtakes', 'qualifying']) {
+      await page.goto('glossary/');
+      await page.goto(`${RACE}#${id}`);
+      await expect(page.locator('race-bar[data-docked]')).toBeVisible();
+      await expect.poll(() => page.evaluate((part) => document.querySelector(`#${part} h2`)!.getBoundingClientRect().top - document.querySelector('race-bar')!.getBoundingClientRect().bottom, id), id).toBeGreaterThan(8);
+    }
+  });
+
   test('opens the part in which the browser finds a word', async ({ page }) => {
     await open(page);
     await page.locator('#qualifying h2').evaluate((el) => el.dispatchEvent(new Event('beforematch', { bubbles: true })));
@@ -173,6 +183,9 @@ test.describe('parts of the page', () => {
     await expect(page.locator('race-track[data-ready]')).toBeVisible();
     await expect(page.locator('.t-count')).toContainText('62');
     const spot = page.locator('.spots button').first();
+    const bar = (await spot.locator('.kept').boundingBox())!;
+    expect(bar.height, 'the bars can be seen').toBeGreaterThan(8);
+    expect(bar.width).toBeGreaterThan(20);
     await spot.click();
     await expect(spot).toHaveAttribute('aria-pressed', 'true');
     await expect(page.locator('.passes li')).toHaveCount(Number(await spot.locator('b').textContent()));

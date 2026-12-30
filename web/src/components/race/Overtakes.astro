@@ -37,7 +37,7 @@ const skipped = leftOut(track.skipped);
         <div class="spots"></div>
         <ul class="key" aria-label="Colours"><li><i class="kept"></i>Still ahead at the end of the lap</li><li><i class="lost"></i>Lost the place again on the same lap</li></ul>
       </race-track>
-      <p class="muted">{skipped && `Not counted: ${skipped}. `}Positions are good enough to name the corner, not the exact metre, and other counts may use other rules.</p>
+      <p class="muted note">{skipped && `Not counted: ${skipped}. `}Positions are good enough to name the corner, not the exact metre, and other counts may use other rules.</p>
     </Fragment>
   )}
 </section>
@@ -52,10 +52,12 @@ const skipped = leftOut(track.skipped);
   .views { display: flex; }
   .views button { min-height: 2.75rem; padding: 0 1rem; border: 1px solid var(--muted); border-radius: 0; background: none; color: inherit; font: 600 1.0625rem/1 var(--body); cursor: pointer; }
   .views button + button { border-left: 0; }
+  .by { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+  .by select { min-width: 0; }
   .views button[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
   .upto { flex: 1 1 16rem; display: flex; align-items: center; gap: var(--s2); }
   .upto input { flex: 1; min-width: 0; height: 2.75rem; margin: 0; accent-color: var(--ink); cursor: pointer; }
-  .upto output { min-width: 5.5rem; font: 800 1.75rem/1 var(--tight); text-align: right; }
+  .upto output { min-width: 5.5rem; font: 800 1.75rem/1 var(--tight); font-variant-numeric: tabular-nums; text-align: right; }
   .track-stage { display: grid; gap: var(--s3); align-items: start; }
   .track-stage > * { min-width: 0; }
   .track-view { background: var(--paper); }
@@ -69,8 +71,8 @@ const skipped = leftOut(track.skipped);
   .track-board .t-place { border-bottom: 0.25rem solid var(--board-rail); font-size: clamp(3.5rem, 8vw, 5.5rem); white-space: nowrap; }
   .t-count { display: flex; justify-content: space-between; align-items: baseline; }
   .t-count small { font: 700 1.5rem/1 var(--tight); }
-  .passes { max-height: 21rem; margin-top: var(--s1); overflow-y: auto; }
-  .passes li { display: grid; grid-template-columns: 4.25rem 1fr auto; gap: var(--s1); padding: 0.4rem 0 0.4rem 0.6rem; border-bottom: 1px solid var(--rule); }
+  .passes { max-height: 21rem; margin-top: var(--s1); overflow-y: auto; overscroll-behavior: contain; }
+  .passes li { display: grid; grid-template-columns: 4.25rem 1fr auto; gap: var(--s1); padding: 0.4rem 0.75rem 0.4rem 0.6rem; border-bottom: 1px solid var(--rule); }
   .passes li > span:first-child { color: var(--muted); }
   .passes b { font: 800 1.25rem/1.2 var(--tight); }
   .passes .me { box-shadow: inset 0.25rem 0 0 var(--ink); }
@@ -81,10 +83,11 @@ const skipped = leftOut(track.skipped);
     border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; background: none; color: inherit; font: 600 1.0625rem/1.2 var(--body); text-align: left; cursor: pointer;
   }
   .spots button:last-child { border-bottom: 0; }
-  .spots button:hover { background: var(--hover); }
+  .spots button:active { background: var(--hover); }
+  @media (hover: hover) and (pointer: fine) { .spots button:hover { background: var(--hover); } }
   .spots button[aria-pressed='true'] { background: var(--sheet); box-shadow: inset 0.25rem 0 0 var(--ink); }
-  .spots .bar { display: flex; height: 1rem; }
-  .spots b { font: 800 1.375rem/1 var(--tight); text-align: right; }
+  .spot-bar { display: flex; height: 1rem; }
+  .spots b { font: 800 1.375rem/1 var(--tight); font-variant-numeric: tabular-nums; text-align: right; }
   .kept { background: var(--some); }
   .lost { background: var(--few); }
   @media (max-width: 40rem) {

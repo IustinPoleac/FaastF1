@@ -1,5 +1,5 @@
 ---
-import { count, url } from '../../lib/format';
+import { count, gp, url } from '../../lib/format';
 import type { Race, RaceDetail, RaceSummary, Stint } from '../../lib/types';
 import TyreSet from './TyreSet.astro';
 interface Props { race: Race; detail: RaceDetail; others: RaceSummary[]; likely: number; box: number; window: number }
@@ -17,6 +17,8 @@ for (const d of race.drivers) {
 const used = [...plans.values()].sort((a, b) => b.cars.length - a.cars.length || a.cars[0].finish! - b.cars[0].finish!);
 const { battles } = detail;
 const worked = battles.filter((b) => b.worked).length;
+// Two races at one track in one year: only the name tells them apart.
+const twice = (r: RaceSummary) => others.filter((o) => o.year === r.year).length > 1;
 ---
 <section id="strategy">
   <h2>Strategy</h2>
@@ -82,7 +84,7 @@ const worked = battles.filter((b) => b.worked).length;
         <thead><tr><th>Year</th><th>Winner</th><th>Winning tyres</th><th class="num">Stops per finisher</th><th class="num">Laps under safety car</th></tr></thead>
         <tbody>{others.map((r) => (
           <tr aria-current={r.slug === race.slug ? 'true' : undefined}>
-            <td>{r.slug === race.slug ? <strong>{r.year}, this race</strong> : <a href={url(`races/${r.slug}/`)}>{r.year}</a>}{r.wet && ', wet'}</td>
+            <td>{r.slug === race.slug ? <strong>{r.year}, this race</strong> : <a href={url(`races/${r.slug}/`)}>{r.year}{twice(r) && `, ${gp(r.event)}`}</a>}{r.wet && ', wet'}</td>
             <td class="name">{r.winner}</td>
             <td>{r.winnerPlan ? <TyreSet plan={r.winnerPlan} /> : 'No tyre data'}</td>
             <td class="num">{r.perCar?.toFixed(1)}</td>
