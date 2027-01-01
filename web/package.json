@@ -10,8 +10,8 @@
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.0.0",
-    "@fontsource-variable/sofia-sans": "^5.0.0",
-    "@fontsource-variable/sofia-sans-extra-condensed": "^5.0.0",
+    "@fontsource-variable/sofia-sans": "^6.0.0",
+    "@fontsource-variable/sofia-sans-extra-condensed": "^6.0.0",
     "astro": "^7.5.3"
   },
   "devDependencies": {
