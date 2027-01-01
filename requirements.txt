@@ -5,7 +5,7 @@
 # Race data
 fastf1==3.10.0
 requests==2.34.2
-pyarrow==26.0.1
+pyarrow==27.0.0
 
 # Numbers and models
 numpy==2.4.6
